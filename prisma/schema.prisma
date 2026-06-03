@@ -1,0 +1,296 @@
+// DocLedger — Phase 1 data model.
+// Every table is org-scoped (multi-tenant from day one), soft-deletable, and
+// audited. See ARCHITECTURE.md for the rationale behind each forward-compat
+// decision (schema versioning, dual-value storage, confidence slot, money as
+// {amount,currency}, file hash, extraction-as-a-job, usage events).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── enums ─────────────────────────────
+
+enum UserRole {
+  admin
+  member
+}
+
+enum FieldType {
+  text
+  number
+  money // stored as {amount, currency} — never a bare number
+  date
+  boolean
+  array
+}
+
+enum StorageProviderKind {
+  local
+  s3
+}
+
+enum JobStatus {
+  queued
+  processing
+  done
+  failed
+}
+
+enum RecordStatus {
+  draft
+  review
+  confirmed
+}
+
+// ───────────────────────────── tenancy ─────────────────────────────
+
+model Org {
+  id        String    @id @default(uuid())
+  name      String
+  slug      String    @unique
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  users          User[]
+  recordTypes    RecordType[]
+  fields         Field[]
+  uploads        Upload[]
+  extractionJobs ExtractionJob[]
+  records        Record[]
+  fieldValues    FieldValue[]
+  usageEvents    UsageEvent[]
+
+  @@map("orgs")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  orgId        String    @map("org_id")
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  name         String?
+  role         UserRole  @default(member)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+  createdBy    String?   @map("created_by")
+  updatedBy    String?   @map("updated_by")
+
+  org      Org       @relation(fields: [orgId], references: [id])
+  sessions Session[]
+
+  @@index([orgId, email])
+  @@map("users")
+}
+
+// iron-session stores auth state in a signed cookie; we persist a row per
+// session for audit + future server-side revocation (Phase 2).
+model Session {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ──────────────────────── schema definitions (versioned) ────────────────────────
+
+model RecordType {
+  id          String    @id @default(uuid())
+  orgId       String    @map("org_id")
+  name        String
+  description String?
+  version     Int       @default(1) // bumped on edit; records snapshot the version they used
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdBy   String?   @map("created_by")
+  updatedBy   String?   @map("updated_by")
+
+  org     Org      @relation(fields: [orgId], references: [id])
+  fields  Field[]
+  records Record[]
+
+  @@index([orgId, isActive])
+  @@map("record_types")
+}
+
+// A field belongs to a specific (record_type, version) so editing a type's
+// fields later never mutates the field set that older records were saved under.
+model Field {
+  id                String    @id @default(uuid())
+  orgId             String    @map("org_id")
+  recordTypeId      String    @map("record_type_id")
+  recordTypeVersion Int       @map("record_type_version")
+  name              String // machine key, e.g. "invoice_total"
+  label             String // display, e.g. "Invoice Total"
+  fieldType         FieldType @map("field_type")
+  isRequired        Boolean   @default(false) @map("is_required")
+  displayOrder      Int       @default(0) @map("display_order")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  deletedAt         DateTime? @map("deleted_at")
+  createdBy         String?   @map("created_by")
+
+  org         Org          @relation(fields: [orgId], references: [id])
+  recordType  RecordType   @relation(fields: [recordTypeId], references: [id])
+  fieldValues FieldValue[]
+
+  @@index([recordTypeId, recordTypeVersion])
+  @@index([orgId])
+  @@map("fields")
+}
+
+// ──────────────────────── uploads & extraction jobs ────────────────────────
+
+model Upload {
+  id              String              @id @default(uuid())
+  orgId           String              @map("org_id")
+  originalName    String              @map("original_name")
+  mimeType        String              @map("mime_type")
+  fileSize        Int                 @map("file_size")
+  fileHash        String              @map("file_hash") // SHA-256; duplicate detection
+  pageCount       Int?                @map("page_count") // PDFs only; for guardrail + display
+  storagePath     String              @map("storage_path")
+  storageProvider StorageProviderKind @default(local) @map("storage_provider")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  deletedAt       DateTime?           @map("deleted_at")
+  createdBy       String?             @map("created_by")
+
+  org            Org             @relation(fields: [orgId], references: [id])
+  extractionJobs ExtractionJob[]
+  records        Record[]
+
+  @@index([orgId, fileHash]) // dedup lookup
+  @@map("uploads")
+}
+
+// Extraction is modelled as an async job from day one (Phase 4 bulk/scheduled
+// runs reuse this exact lifecycle). It is detached from the HTTP request, so it
+// survives a tab close; the review screen polls status.
+model ExtractionJob {
+  id              String    @id @default(uuid())
+  orgId           String    @map("org_id")
+  uploadId        String    @map("upload_id")
+  status          JobStatus @default(queued)
+  modelUsed       String?   @map("model_used")
+  detectedDocType String?   @map("detected_doc_type")
+  rawExtraction   Json?     @map("raw_extraction") // full tool_use input, preserved
+  inputTokens     Int?      @map("input_tokens")
+  outputTokens    Int?      @map("output_tokens")
+  errorMessage    String?   @map("error_message")
+  attempts        Int       @default(0)
+  startedAt       DateTime? @map("started_at")
+  completedAt     DateTime? @map("completed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  createdBy       String?   @map("created_by")
+
+  org         Org          @relation(fields: [orgId], references: [id])
+  upload      Upload       @relation(fields: [uploadId], references: [id])
+  records     Record[]
+  usageEvents UsageEvent[]
+
+  @@index([orgId, status])
+  @@map("extraction_jobs")
+}
+
+// ──────────────────────── records & values ────────────────────────
+
+model Record {
+  id                String       @id @default(uuid())
+  orgId             String       @map("org_id")
+  uploadId          String       @map("upload_id")
+  recordTypeId      String       @map("record_type_id")
+  recordTypeVersion Int          @map("record_type_version") // snapshot of schema version used
+  extractionJobId   String?      @map("extraction_job_id")
+  parentRecordId    String?      @map("parent_record_id") // one PDF may hold multiple records
+  title             String
+  status            RecordStatus @default(review)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  deletedAt         DateTime?    @map("deleted_at")
+  createdBy         String?      @map("created_by")
+  updatedBy         String?      @map("updated_by")
+
+  org           Org            @relation(fields: [orgId], references: [id])
+  upload        Upload         @relation(fields: [uploadId], references: [id])
+  recordType    RecordType     @relation(fields: [recordTypeId], references: [id])
+  extractionJob ExtractionJob? @relation(fields: [extractionJobId], references: [id])
+  parent        Record?        @relation("RecordChildren", fields: [parentRecordId], references: [id])
+  children      Record[]       @relation("RecordChildren")
+  fieldValues   FieldValue[]
+
+  @@index([orgId, status, createdAt])
+  @@index([parentRecordId])
+  @@map("records")
+}
+
+// Dual-value storage: the AI's original is NEVER overwritten. The user edit
+// lands in user_*; was_edited flags it. confidence_score slot is ready for
+// Phase 3 (UI-only then). Money is split into amount + ISO currency.
+model FieldValue {
+  id       String @id @default(uuid())
+  orgId    String @map("org_id")
+  recordId String @map("record_id")
+  fieldId  String @map("field_id")
+
+  // money fields
+  aiAmount     Decimal? @map("ai_amount") @db.Decimal(20, 4)
+  aiCurrency   String?  @map("ai_currency") @db.Char(3)
+  userAmount   Decimal? @map("user_amount") @db.Decimal(20, 4)
+  userCurrency String?  @map("user_currency") @db.Char(3)
+
+  // all other field types
+  aiValue   String? @map("ai_value")
+  userValue String? @map("user_value")
+
+  // audit / future
+  wasEdited       Boolean @default(false) @map("was_edited")
+  confidenceScore Float?  @map("confidence_score") // slot ready; Phase 3 displays
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  createdBy String?  @map("created_by")
+  updatedBy String?  @map("updated_by")
+
+  org    Org    @relation(fields: [orgId], references: [id])
+  record Record @relation(fields: [recordId], references: [id])
+  field  Field  @relation(fields: [fieldId], references: [id])
+
+  @@index([recordId])
+  @@index([orgId])
+  @@map("field_values")
+}
+
+// ──────────────────────── usage / billing ────────────────────────
+
+// One row per extraction. Phase 6 billing = SUM(cost_aed) GROUP BY org_id.
+model UsageEvent {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  extractionJobId String   @map("extraction_job_id")
+  modelUsed       String   @map("model_used")
+  inputTokens     Int      @map("input_tokens")
+  outputTokens    Int      @map("output_tokens")
+  costUsd         Decimal? @map("cost_usd") @db.Decimal(10, 6) // estimated
+  costAed         Decimal? @map("cost_aed") @db.Decimal(10, 6) // estimated (Fix #4)
+  createdAt       DateTime @default(now()) @map("created_at")
+  createdBy       String?  @map("created_by")
+
+  org           Org           @relation(fields: [orgId], references: [id])
+  extractionJob ExtractionJob @relation(fields: [extractionJobId], references: [id])
+
+  @@index([orgId, createdAt])
+  @@map("usage_events")
+}

@@ -222,7 +222,8 @@ usage_events                                        ← billing table (Phase 6 r
   model_used        TEXT
   input_tokens      INT
   output_tokens     INT
-  cost_usd          DECIMAL(10,6) nullable
+  cost_usd          DECIMAL(10,6) nullable    ← estimated, from pricing.ts
+  cost_aed          DECIMAL(10,6) nullable    ← cost_usd * USD_TO_AED (Fix #4)
   created_at
   created_by        UUID  FK → users
 ```
@@ -292,30 +293,136 @@ interface StorageProvider {
 `STORAGE_PROVIDER=local` → `LocalStorageProvider` writes to `STORAGE_LOCAL_PATH`.
 `STORAGE_PROVIDER=s3` → `S3StorageProvider` (Phase 2) reads `AWS_*` env vars.
 
+**Security (Fix #5):** `STORAGE_LOCAL_PATH` defaults to `./uploads` at the repo
+root — deliberately **outside** Next.js's `public/` web root, so no uploaded PDF
+is ever served statically/unauthenticated. The only way to read a file back is
+`GET /api/uploads/:id/file`, which (a) requires a valid session and (b) checks
+the upload's `org_id` matches the caller's org before streaming bytes. Stored
+keys are randomized (`<uuid>.<ext>`), never the user-supplied filename, to avoid
+path traversal. File type is validated by **magic-byte sniffing (`file-type`)**,
+not the extension, before the file is written.
+
 ---
 
 ## Extraction Pipeline
 
 ```
-1. Upload arrives → compute SHA-256
-2. Check uploads(org_id, file_hash) — if exists, return existing record link
-3. Store file via StorageProvider
-4. Create Upload row + ExtractionJob(status=queued)
-5. (inline in Phase 1, async worker in Phase 4)
-6. Set job status=processing, started_at=now
-7. Read file from storage, base64-encode for vision API
-8. Call Anthropic with structured output prompt (JSON schema enforced)
-9. Parse response → create/find RecordType → create Record + FieldValues
-10. Set job status=done, completed_at=now, store raw_extraction + token counts
-11. Write UsageEvent row
-12. Return job.id to browser → browser polls /api/jobs/:id → redirects to review
+1. Upload arrives → read into Buffer (never touches disk before validation)
+2. SECURITY: detect true MIME from magic bytes (file-type), not extension.
+   Reject anything not in { application/pdf, image/png, image/jpeg, image/webp }.
+3. GUARDRAIL: enforce MAX_FILE_SIZE_MB. For PDFs, read page count with pdf-lib
+   and enforce MAX_PDF_PAGES *before* spending a single token.
+4. Compute SHA-256. Check uploads(org_id, file_hash):
+   - if a non-deleted upload exists → return { duplicate: true, recordId } and
+     SKIP the API call entirely (no re-charge).
+5. Store file via StorageProvider (outside the public web root — see Storage).
+6. Create Upload row + ExtractionJob(status=queued).
+7. Return { jobId } to the browser IMMEDIATELY. Extraction runs detached from
+   the request (see "Job Survives Refresh").
+8. Worker: set job status=processing, started_at=now.
+9. Build the content blocks (see "PDF & Image Handling").
+10. Call Anthropic with a forced tool call (structured output) + Zod validation
+    + repair retry (see "Structured Output").
+11. On success: create/find RecordType → create Record + FieldValues
+    (ai_value / ai_amount+ai_currency populated; user_* left null).
+12. Set job status=done, completed_at=now, store raw_extraction + token counts.
+13. Write UsageEvent row with token counts AND estimated cost in USD + AED.
+14. On any failure: job status=failed, error_message set. Browser shows Retry.
 ```
 
+### PDF & Image Handling  (Fix #1 — the thing that silently breaks)
+
+The Anthropic Messages API accepts **two relevant content-block kinds**:
+`image` (base64 PNG/JPEG/WEBP/GIF) and `document` (base64 application/pdf).
+
+**Decision: we send PDFs as native `document` blocks, not hand-rasterized images.**
+
+Rationale — this is the *robust* mechanism for multi-page docs:
+- A `document` block of type `application/pdf` is processed by Claude page-by-page
+  internally: each page is rendered to an image **and** its text layer is read.
+  This is strictly better than us rasterizing, because we'd lose the text layer
+  and depend on a native rendering binary (GraphicsMagick / Poppler / canvas)
+  that is exactly the kind of thing that breaks on a clean Railway/Nixpacks box.
+- Multi-page is handled automatically: a 3-page (or 50-page) PDF is one
+  `document` block; Claude sees every page in order. No client-side page loop,
+  no image stitching, no DPI guesswork.
+
+So the content array we send is:
+
+```
+PDF:    [ { type: "document", source: { type: "base64",
+            media_type: "application/pdf", data: <b64> } },
+          { type: "text", text: <extraction instructions> } ]
+
+Image:  [ { type: "image", source: { type: "base64",
+            media_type: <detected>, data: <b64> } },
+          { type: "text", text: <extraction instructions> } ]
+```
+
+We still parse the PDF locally with **pdf-lib** (pure JS, no native deps) for ONE
+reason: to read `getPageCount()` and enforce `MAX_PDF_PAGES` *before* the API
+call. pdf-lib never rasterizes, so there is no fragile binary in the path.
+
+> If a future doc type ever needs true rasterization (e.g. a scanned image-only
+> PDF that should be downsized to cut image tokens), that becomes a pluggable
+> pre-processor behind the same `buildContent()` function — not a rewrite.
+
+The **demo sample is a 3-page invoice PDF** so this multi-page path is exercised
+on `npm run seed` / the first "Process sample" click.
+
+### Structured Output  (Fix #2 — guaranteed-valid, not "parse the reply")
+
+We never `JSON.parse()` free-form model prose. Instead:
+
+1. Define an Anthropic **tool** `propose_record_schema` whose `input_schema`
+   (JSON Schema) is the contract: `{ doc_type, title, fields: [ { key, label,
+   field_type, value | {amount,currency}, confidence } ] }`.
+2. Call with `tool_choice: { type: "tool", name: "propose_record_schema" }` so
+   the model is *forced* to emit a `tool_use` block matching the schema.
+3. Pull `tool_use.input` and validate it with a **Zod** schema (second belt —
+   guards against schema drift and impossible enum values).
+4. **Repair retry:** if there's no `tool_use` block, or Zod rejects it, retry up
+   to 2 times, feeding the validation error back in a `tool_result` so the model
+   self-corrects. After the final failed attempt → job `failed` with a clear
+   message; the user can still add fields manually on the review screen.
+
+`zod-to-json-schema` keeps the tool's JSON Schema and the Zod validator generated
+from a single source so they can never drift apart.
+
+### Job Survives Refresh  (Fix #3 — async means async)
+
+Phase 1 runs the worker **in-process but detached from the HTTP request**:
+
+- `POST /api/uploads` creates the job, then calls `runExtraction(jobId)` WITHOUT
+  `await`-ing it, and returns `{ jobId }` right away.
+- We deploy as a long-running Node server (`node server.js`, not serverless), so
+  a detached promise keeps running after the response is sent and after the
+  browser tab closes. State lives in `extraction_jobs.status`, not in the request.
+- The review screen at `/review/:jobId` **polls `GET /api/jobs/:jobId`** every
+  ~1.5s until `done` or `failed`. Close the tab mid-extraction → the worker still
+  finishes → reopen `/review/:jobId` (or find it in Records) and it's complete.
+- **Crash recovery:** a job left in `processing` past `EXTRACTION_TIMEOUT_MS` is
+  shown as stale with a Retry action (full async worker + auto-recovery is
+  Phase 4; the status column + retry path are already here).
+
+### Cost Guardrail  (Fix #4 — a 200-page PDF can't quietly burn money)
+
+- **Hard caps (env vars), enforced before any token is spent:**
+  `MAX_FILE_SIZE_MB` (default 20) and `MAX_PDF_PAGES` (default 15). Oversized
+  files / page counts are rejected at upload with a clear error.
+- **Every extraction writes a `usage_events` row** with `input_tokens`,
+  `output_tokens`, `model_used`, and **estimated cost in BOTH `cost_usd` and
+  `cost_aed`** (USD→AED at a configurable `USD_TO_AED` rate, default 3.6725).
+  Per-model prices live in `lib/extraction/pricing.ts` as clearly-labelled,
+  configurable estimates. Phase 6 billing = `SUM(cost_aed) GROUP BY org_id`.
+
 ### Extraction Prompt Strategy
-- System prompt establishes the JSON output contract
-- User prompt: "You are a document data extractor. Identify the document type and extract all meaningful structured fields. Return valid JSON matching the schema."
-- Response schema enforced via Anthropic's `tool_use` / structured output
-- Retries: 2 attempts with exponential backoff on API errors
+- System prompt: role = precise document-data extractor; rules for choosing
+  `field_type`, always emitting `{amount,currency}` for money (default AED),
+  and emitting a `confidence` in [0,1] per field.
+- The structured tool (above) is the output contract — not prose.
+- Retries: 2 attempts with exponential backoff on transient API errors, separate
+  from the schema-repair retries.
 
 ---
 
