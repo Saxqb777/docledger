@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>PARLAY NIGHT</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'] },
+      colors: {
+        bg: '#0d0f12',
+        surface: '#161a20',
+        card: '#1e232b',
+        border: '#2a3040',
+        accent: '#00e676',
+        gold: '#ffd700',
+        amber: '#f59e0b',
+        muted: '#6b7280',
+      },
+      boxShadow: {
+        glow: '0 0 20px rgba(0,230,118,0.25)',
+        'glow-gold': '0 0 20px rgba(255,215,0,0.3)',
+        card: '0 4px 24px rgba(0,0,0,0.4)',
+      }
+    }
+  }
+}
+</script>
+<style>
+  * { box-sizing: border-box; }
+  body { background: #0d0f12; color: #e5e7eb; font-family: 'Inter', sans-serif; margin: 0; overflow-x: hidden; }
+  ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: #161a20; } ::-webkit-scrollbar-thumb { background: #2a3040; border-radius: 2px; }
+  .glass { background: rgba(30,35,43,0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes pop { 0%{transform:scale(0.85);opacity:0} 60%{transform:scale(1.08)} 100%{transform:scale(1);opacity:1} }
+  @keyframes shimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
+  @keyframes confettiDrop { 0%{transform:translateY(-100vh) rotate(0deg);opacity:1} 100%{transform:translateY(110vh) rotate(720deg);opacity:0} }
+  @keyframes pulse-glow { 0%,100%{box-shadow:0 0 10px rgba(0,230,118,0.2)} 50%{box-shadow:0 0 30px rgba(0,230,118,0.5)} }
+  @keyframes chip-bounce { 0%{transform:scale(1)} 50%{transform:scale(1.15)} 100%{transform:scale(1)} }
+  .fade-in { animation: fadeIn 0.3s ease forwards; }
+  .pop { animation: pop 0.35s cubic-bezier(.175,.885,.32,1.275) forwards; }
+  .pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
+  .chip-bounce { animation: chip-bounce 0.2s ease; }
+  .confetti-piece { position:fixed; width:10px; height:10px; border-radius:2px; animation: confettiDrop linear forwards; pointer-events:none; z-index:9999; }
+  .tab-active { border-bottom: 2px solid #00e676; color: #00e676; }
+  .tab-inactive { border-bottom: 2px solid transparent; color: #6b7280; }
+  input, textarea, select { background: #161a20; color: #e5e7eb; border: 1px solid #2a3040; border-radius: 10px; padding: 10px 14px; font-size: 15px; font-family: inherit; outline: none; width: 100%; transition: border-color 0.2s; }
+  input:focus, textarea:focus, select:focus { border-color: #00e676; }
+  .btn-primary { background: #00e676; color: #0d0f12; font-weight: 700; border: none; border-radius: 12px; padding: 14px 24px; font-size: 15px; cursor: pointer; transition: all 0.2s; width: 100%; font-family: inherit; }
+  .btn-primary:hover { background: #00ff85; box-shadow: 0 0 20px rgba(0,230,118,0.4); transform: translateY(-1px); }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-secondary { background: #1e232b; color: #e5e7eb; font-weight: 600; border: 1px solid #2a3040; border-radius: 12px; padding: 12px 20px; font-size: 14px; cursor: pointer; transition: all 0.2s; font-family: inherit; }
+  .btn-secondary:hover { border-color: #00e676; color: #00e676; }
+  .btn-danger { background: #1e232b; color: #f87171; font-weight: 600; border: 1px solid #3a1f1f; border-radius: 12px; padding: 12px 20px; font-size: 14px; cursor: pointer; transition: all 0.2s; font-family: inherit; }
+  .btn-danger:hover { background: #2a1515; border-color: #f87171; }
+  .status-open { background: rgba(0,230,118,0.12); color: #00e676; border: 1px solid rgba(0,230,118,0.2); border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; }
+  .status-locked { background: rgba(245,158,11,0.12); color: #f59e0b; border: 1px solid rgba(245,158,11,0.2); border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; }
+  .status-settled { background: rgba(107,114,128,0.15); color: #9ca3af; border: 1px solid rgba(107,114,128,0.2); border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; }
+  .progress-bar { background: #1e232b; border-radius: 8px; overflow: hidden; height: 8px; }
+  .progress-fill { height: 100%; border-radius: 8px; transition: width 0.5s ease; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2,9);
+const EMOJIS = ['🦁','🐯','🦊','🐺','🦅','🐉','🦈','🐻','🦋','⚡','🔥','💎','🎯','🚀','👑','🎲'];
+const PLAYER_COLORS = ['#00e676','#ff6b6b','#4ecdc4','#ffd700','#a78bfa','#f97316','#38bdf8','#ec4899'];
+const LS_KEY = 'parlay_night_v2';
+
+const load = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || null; } catch { return null; } };
+const save = s => localStorage.setItem(LS_KEY, JSON.stringify(s));
+
+const fmt = n => typeof n === 'number' ? n.toLocaleString() : '0';
+
+// ─── Confetti ─────────────────────────────────────────────────────────────────
+function Confetti({ active }) {
+  const [pieces, setPieces] = useState([]);
+  useEffect(() => {
+    if (!active) return;
+    const colors = ['#00e676','#ffd700','#ff6b6b','#4ecdc4','#a78bfa','#f97316'];
+    const ps = Array.from({ length: 80 }, (_, i) => ({
+      id: i, color: colors[i % colors.length],
+      left: Math.random() * 100, delay: Math.random() * 2,
+      duration: 2.5 + Math.random() * 2, rotate: Math.random() * 360,
+      size: 6 + Math.random() * 10,
+    }));
+    setPieces(ps);
+    const t = setTimeout(() => setPieces([]), 5000);
+    return () => clearTimeout(t);
+  }, [active]);
+  return pieces.map(p => (
+    <div key={p.id} className="confetti-piece" style={{
+      left: `${p.left}%`, background: p.color,
+      animationDuration: `${p.duration}s`, animationDelay: `${p.delay}s`,
+      width: p.size, height: p.size, transform: `rotate(${p.rotate}deg)`,
+    }}/>
+  ));
+}
+
+// ─── Avatar ───────────────────────────────────────────────────────────────────
+function Avatar({ player, size = 36 }) {
+  return (
+    <div style={{
+      width: size, height: size, borderRadius: '50%', background: `${player.color}20`,
+      border: `2px solid ${player.color}`, display:'flex', alignItems:'center', justifyContent:'center',
+      fontSize: size * 0.5, flexShrink: 0, boxShadow: `0 0 8px ${player.color}40`,
+    }}>{player.emoji}</div>
+  );
+}
+
+// ─── Setup Screen ─────────────────────────────────────────────────────────────
+function SetupScreen({ onStart }) {
+  const [players, setPlayers] = useState([
+    { id: uid(), name: '', emoji: '🦁', color: PLAYER_COLORS[0] },
+    { id: uid(), name: '', emoji: '🐯', color: PLAYER_COLORS[1] },
+  ]);
+  const [startingChips, setStartingChips] = useState(1000);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(null);
+  const [showColorPicker, setShowColorPicker] = useState(null);
+
+  const updatePlayer = (id, field, val) =>
+    setPlayers(ps => ps.map(p => p.id === id ? { ...p, [field]: val } : p));
+
+  const addPlayer = () => {
+    if (players.length >= 4) return;
+    setPlayers(ps => [...ps, { id: uid(), name: '', emoji: EMOJIS[ps.length * 2], color: PLAYER_COLORS[ps.length] }]);
+  };
+
+  const removePlayer = id => setPlayers(ps => ps.filter(p => p.id !== id));
+
+  const canStart = players.length >= 2 && players.every(p => p.name.trim());
+
+  const handleStart = () => {
+    if (!canStart) return;
+    onStart(players.map(p => ({ ...p, name: p.name.trim(), balance: startingChips })), startingChips);
+  };
+
+  return (
+    <div className="fade-in" style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px 40px' }}>
+      <div style={{ textAlign: 'center', marginBottom: 32 }}>
+        <div style={{ fontSize: 48, marginBottom: 8 }}>🎲</div>
+        <h1 style={{ fontSize: 36, fontWeight: 900, letterSpacing: '-0.03em', margin: 0 }}>
+          <span style={{ color: '#00e676' }}>PARLAY</span> NIGHT
+        </h1>
+        <p style={{ color: '#6b7280', marginTop: 6, fontSize: 14 }}>Fake chips. Real drama.</p>
+      </div>
+
+      <div className="glass" style={{ borderRadius: 16, padding: 20, marginBottom: 16 }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom: 16 }}>
+          <h2 style={{ margin:0, fontSize: 16, fontWeight: 700 }}>Players ({players.length}/4)</h2>
+          {players.length < 4 && (
+            <button className="btn-secondary" style={{ padding:'8px 14px', fontSize:13 }} onClick={addPlayer}>+ Add Player</button>
+          )}
+        </div>
+
+        {players.map((p, i) => (
+          <div key={p.id} className="fade-in" style={{
+            background: '#0d0f12', borderRadius: 12, padding: 12, marginBottom: 10,
+            border: `1px solid ${p.color}30`,
+          }}>
+            <div style={{ display:'flex', gap: 10, alignItems:'center' }}>
+              <div style={{ position:'relative' }}>
+                <button onClick={() => setShowEmojiPicker(showEmojiPicker === p.id ? null : p.id)}
+                  style={{ background:`${p.color}15`, border:`2px solid ${p.color}`, borderRadius:'50%',
+                    width:44, height:44, fontSize:22, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                  {p.emoji}
+                </button>
+                {showEmojiPicker === p.id && (
+                  <div style={{ position:'absolute', top:50, left:0, background:'#1e232b', border:'1px solid #2a3040',
+                    borderRadius:12, padding:10, zIndex:100, display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:6, width:160 }}>
+                    {EMOJIS.map(e => (
+                      <button key={e} onClick={() => { updatePlayer(p.id,'emoji',e); setShowEmojiPicker(null); }}
+                        style={{ background:'none', border:'none', fontSize:20, cursor:'pointer', padding:4, borderRadius:6,
+                          background: p.emoji===e ? '#2a3040' : 'none' }}>{e}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div style={{ flex:1 }}>
+                <input placeholder={`Player ${i+1} name`} value={p.name}
+                  onChange={e => updatePlayer(p.id,'name',e.target.value)}
+                  style={{ marginBottom:0 }} maxLength={20} />
+              </div>
+              <button onClick={() => setShowColorPicker(showColorPicker === p.id ? null : p.id)}
+                style={{ width:32, height:32, borderRadius:'50%', background:p.color, border:'3px solid #1e232b', cursor:'pointer', flexShrink:0 }}/>
+              {players.length > 2 && (
+                <button onClick={() => removePlayer(p.id)} style={{ background:'none', border:'none', color:'#6b7280', cursor:'pointer', fontSize:18, padding:4 }}>✕</button>
+              )}
+            </div>
+            {showColorPicker === p.id && (
+              <div style={{ display:'flex', gap:8, marginTop:10, flexWrap:'wrap' }}>
+                {PLAYER_COLORS.map(c => (
+                  <button key={c} onClick={() => { updatePlayer(p.id,'color',c); setShowColorPicker(null); }}
+                    style={{ width:28, height:28, borderRadius:'50%', background:c, border: p.color===c ? '3px solid white':'3px solid transparent', cursor:'pointer' }}/>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="glass" style={{ borderRadius: 16, padding: 20, marginBottom: 24 }}>
+        <label style={{ fontSize:14, fontWeight:600, color:'#9ca3af', display:'block', marginBottom:10 }}>
+          Starting Chips per Player
+        </label>
+        <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:12 }}>
+          {[500,1000,2000,5000].map(v => (
+            <button key={v} onClick={() => setStartingChips(v)}
+              style={{ padding:'8px 16px', borderRadius:10, border:`1px solid ${startingChips===v?'#00e676':'#2a3040'}`,
+                background: startingChips===v ? '#00e67620' : '#0d0f12', color: startingChips===v ? '#00e676' : '#9ca3af',
+                cursor:'pointer', fontWeight:600, fontSize:14, fontFamily:'inherit' }}>
+              {v.toLocaleString()}
+            </button>
+          ))}
+        </div>
+        <input type="number" value={startingChips} min={100} max={999999}
+          onChange={e => setStartingChips(Math.max(100, parseInt(e.target.value)||100))}
+          style={{ width:'100%' }} />
+      </div>
+
+      <button className="btn-primary" onClick={handleStart} disabled={!canStart}
+        style={{ opacity: canStart ? 1 : 0.4, fontSize:17, padding:'16px 24px' }}>
+        🎲 Start Parlay Night
+      </button>
+    </div>
+  );
+}
+
+// ─── Create Bet Screen ─────────────────────────────────────────────────────────
+function CreateBetScreen({ players, onSave, onCancel }) {
+  const [title, setTitle] = useState('');
+  const [options, setOptions] = useState(['', '']);
+  const [note, setNote] = useState('');
+
+  const addOption = () => { if (options.length < 6) setOptions(o => [...o, '']); };
+  const removeOption = i => setOptions(o => o.filter((_,j)=>j!==i));
+  const updateOption = (i,v) => setOptions(o => o.map((x,j)=>j===i?v:x));
+
+  const canSave = title.trim() && options.filter(o=>o.trim()).length >= 2;
+
+  const handleSave = () => {
+    if (!canSave) return;
+    onSave({
+      id: uid(), title: title.trim(),
+      options: options.filter(o=>o.trim()).map(o=>({ id: uid(), label: o.trim() })),
+      note: note.trim(), status: 'open',
+      bets: [], createdAt: Date.now(), settledAt: null, winningOptionId: null,
+      liveData: null, // TODO: wire up to sports score API
+    });
+  };
+
+  return (
+    <div className="fade-in" style={{ maxWidth:480, margin:'0 auto', padding:'20px 16px 40px' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:24 }}>
+        <button onClick={onCancel} style={{ background:'#1e232b', border:'1px solid #2a3040', borderRadius:10, padding:'8px 12px', color:'#9ca3af', cursor:'pointer', fontSize:18 }}>←</button>
+        <h2 style={{ margin:0, fontSize:22, fontWeight:800 }}>New Bet Topic</h2>
+      </div>
+
+      <div className="glass" style={{ borderRadius:16, padding:20, marginBottom:16 }}>
+        <label style={{ fontSize:13, fontWeight:600, color:'#9ca3af', display:'block', marginBottom:8 }}>TITLE</label>
+        <input placeholder='e.g. "Arsenal vs Chelsea — who wins?"' value={title}
+          onChange={e => setTitle(e.target.value)} maxLength={80} style={{ marginBottom:0, fontSize:16, fontWeight:600 }} />
+      </div>
+
+      <div className="glass" style={{ borderRadius:16, padding:20, marginBottom:16 }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14 }}>
+          <label style={{ fontSize:13, fontWeight:600, color:'#9ca3af' }}>OPTIONS ({options.filter(o=>o.trim()).length}/6)</label>
+          {options.length < 6 && (
+            <button onClick={addOption} style={{ background:'#00e67615', border:'1px solid #00e67640', borderRadius:8, padding:'5px 12px', color:'#00e676', cursor:'pointer', fontSize:13, fontWeight:600, fontFamily:'inherit' }}>+ Add</button>
+          )}
+        </div>
+        {options.map((opt,i) => (
+          <div key={i} style={{ display:'flex', gap:8, marginBottom:10, alignItems:'center' }}>
+            <div style={{ width:28, height:28, borderRadius:'50%', background:'#2a3040', display:'flex', alignItems:'center', justifyContent:'center', fontSize:13, fontWeight:700, color:'#9ca3af', flexShrink:0 }}>{i+1}</div>
+            <input placeholder={`Option ${i+1}`} value={opt} onChange={e => updateOption(i, e.target.value)} maxLength={40} style={{ flex:1 }} />
+            {options.length > 2 && (
+              <button onClick={() => removeOption(i)} style={{ background:'none', border:'none', color:'#6b7280', cursor:'pointer', fontSize:16, padding:'4px 8px' }}>✕</button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="glass" style={{ borderRadius:16, padding:20, marginBottom:24 }}>
+        <label style={{ fontSize:13, fontWeight:600, color:'#9ca3af', display:'block', marginBottom:8 }}>NOTE (optional)</label>
+        <textarea placeholder="Any extra info..." value={note} onChange={e => setNote(e.target.value)}
+          rows={2} maxLength={200} style={{ resize:'none' }} />
+      </div>
+
+      {/* TODO: Connect Live Score API */}
+      <div style={{ background:'#1a1a2e', border:'1px dashed #2a3040', borderRadius:12, padding:14, marginBottom:16, display:'flex', alignItems:'center', gap:10 }}>
+        <span style={{ fontSize:20 }}>🔴</span>
+        <div style={{ flex:1 }}>
+          <div style={{ fontSize:13, fontWeight:600, color:'#6b7280' }}>Connect Live Score</div>
+          <div style={{ fontSize:11, color:'#4b5563' }}>Sports API integration — coming soon</div>
+        </div>
+        <button disabled style={{ background:'#2a3040', border:'1px solid #3a4050', borderRadius:8, padding:'6px 12px', color:'#4b5563', cursor:'not-allowed', fontSize:12, fontFamily:'inherit' }}>Coming soon</button>
+      </div>
+
+      <button className="btn-primary" onClick={handleSave} disabled={!canSave} style={{ opacity:canSave?1:0.4 }}>
+        🎯 Create Bet
+      </button>
+    </div>
+  );
+}
+
+// ─── Place Bets Screen ─────────────────────────────────────────────────────────
+function PlaceBetsScreen({ bet, players, onBack, onUpdateBet }) {
+  const [selectedPlayer, setSelectedPlayer] = useState(players[0]?.id);
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [stake, setStake] = useState(50);
+  const [justPlaced, setJustPlaced] = useState(null);
+
+  const player = players.find(p => p.id === selectedPlayer);
+  const existingBet = bet.bets.find(b => b.playerId === selectedPlayer);
+  const totalPot = bet.bets.reduce((s,b) => s+b.stake, 0);
+
+  const getOptionTotal = optId => bet.bets.filter(b => b.optionId === optId).reduce((s,b)=>s+b.stake,0);
+
+  const canPlace = selectedOption && stake > 0 && player && stake <= player.balance;
+
+  const handleQuick = amount => {
+    if (!player) return;
+    if (amount === 'allin') setStake(player.balance);
+    else setStake(s => Math.min(player.balance, s + amount));
+  };
+
+  const handlePlace = () => {
+    if (!canPlace) return;
+    const newBet = { id: uid(), playerId: selectedPlayer, optionId: selectedOption, stake, placedAt: Date.now() };
+    const updatedBets = existingBet
+      ? bet.bets.map(b => b.playerId === selectedPlayer ? { ...b, optionId: selectedOption, stake, placedAt: Date.now() } : b)
+      : [...bet.bets, newBet];
+    onUpdateBet({ ...bet, bets: updatedBets });
+    setJustPlaced(selectedPlayer);
+    setTimeout(() => setJustPlaced(null), 1500);
+    const nextPlayer = players.find(p => p.id !== selectedPlayer && !updatedBets.find(b => b.playerId === p.id));
+    if (nextPlayer) setSelectedPlayer(nextPlayer.id);
+    setSelectedOption(null);
+    setStake(50);
+  };
+
+  return (
+    <div className="fade-in" style={{ maxWidth:480, margin:'0 auto', padding:'20px 16px 40px' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:8 }}>
+        <button onClick={onBack} style={{ background:'#1e232b', border:'1px solid #2a3040', borderRadius:10, padding:'8px 12px', color:'#9ca3af', cursor:'pointer', fontSize:18 }}>←</button>
+        <div style={{ flex:1, minWidth:0 }}>
+          <h2 style={{ margin:0, fontSize:18, fontWeight:800, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{bet.title}</h2>
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginTop:4 }}>
+            <span className="status-open">● OPEN</span>
+            <span style={{ fontSize:13, color:'#6b7280' }}>Pot: <span style={{ color:'#00e676', fontWeight:700 }}>💰 {fmt(totalPot)}</span></span>
+          </div>
+        </div>
+      </div>
+
+      {/* Player selector */}
+      <div style={{ display:'flex', gap:8, marginBottom:16, overflowX:'auto', paddingBottom:4 }}>
+        {players.map(p => {
+          const hasBet = bet.bets.find(b => b.playerId === p.id);
+          return (
+            <button key={p.id} onClick={() => { setSelectedPlayer(p.id); setSelectedOption(hasBet?.optionId||null); setStake(hasBet?.stake||50); }}
+              style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4, padding:'10px 14px', borderRadius:12,
+                background: selectedPlayer===p.id ? `${p.color}15` : '#1e232b',
+                border: `2px solid ${selectedPlayer===p.id ? p.color : '#2a3040'}`,
+                cursor:'pointer', flexShrink:0, position:'relative', transition:'all 0.2s' }}>
+              <div style={{ fontSize:22 }}>{p.emoji}</div>
+              <div style={{ fontSize:11, fontWeight:600, color: selectedPlayer===p.id ? p.color : '#9ca3af', maxWidth:60, textAlign:'center', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.name}</div>
+              <div style={{ fontSize:10, color:'#6b7280' }}>{fmt(p.balance)}</div>
+              {hasBet && <div style={{ position:'absolute', top:-4, right:-4, width:16, height:16, borderRadius:'50%', background:'#00e676', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, fontWeight:900, color:'#0d0f12' }}>✓</div>}
+            </button>
+          );
+        })}
+      </div>
+
+      {player && (
+        <div className={`glass ${justPlaced===player.id?'pop':''}`} style={{ borderRadius:16, padding:20, marginBottom:16 }}>
+          <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16 }}>
+            <Avatar player={player} size={40} />
+            <div>
+              <div style={{ fontWeight:700, fontSize:16 }}>{player.name}</div>
+              <div style={{ fontSize:13, color:'#9ca3af' }}>Balance: <span style={{ color: player.color, fontWeight:700 }}>💰 {fmt(player.balance)}</span></div>
+            </div>
+          </div>
+
+          <div style={{ marginBottom:16 }}>
+            <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:10 }}>PICK YOUR OPTION</div>
+            <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+              {bet.options.map(opt => {
+                const total = getOptionTotal(opt.id);
+                const pct = totalPot > 0 ? Math.round((total/totalPot)*100) : 0;
+                return (
+                  <button key={opt.id} onClick={() => setSelectedOption(opt.id)}
+                    style={{ background: selectedOption===opt.id ? '#00e67615' : '#0d0f12',
+                      border: `2px solid ${selectedOption===opt.id ? '#00e676' : '#2a3040'}`,
+                      borderRadius:12, padding:'12px 14px', cursor:'pointer', textAlign:'left', transition:'all 0.2s' }}>
+                    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom: total>0?6:0 }}>
+                      <span style={{ fontWeight:600, color: selectedOption===opt.id ? '#00e676' : '#e5e7eb' }}>{opt.label}</span>
+                      <span style={{ fontSize:12, color:'#6b7280', fontWeight:600 }}>{total>0?`💰 ${fmt(total)} (${pct}%)`:''}</span>
+                    </div>
+                    {total > 0 && (
+                      <div className="progress-bar">
+                        <div className="progress-fill" style={{ width:`${pct}%`, background: selectedOption===opt.id ? '#00e676' : '#2a3040' }}/>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ marginBottom:16 }}>
+            <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:10 }}>STAKE</div>
+            <div style={{ display:'flex', gap:8, marginBottom:10, flexWrap:'wrap' }}>
+              {[10,50,100].map(v => (
+                <button key={v} onClick={() => handleQuick(v)}
+                  style={{ flex:1, padding:'9px 0', borderRadius:10, border:'1px solid #2a3040', background:'#0d0f12',
+                    color:'#9ca3af', cursor:'pointer', fontWeight:600, fontSize:14, fontFamily:'inherit', transition:'all 0.2s' }}>
+                  +{v}
+                </button>
+              ))}
+              <button onClick={() => handleQuick('allin')}
+                style={{ flex:1, padding:'9px 0', borderRadius:10, border:'1px solid #ffd70040', background:'#ffd70010',
+                  color:'#ffd700', cursor:'pointer', fontWeight:700, fontSize:13, fontFamily:'inherit' }}>
+                ALL IN
+              </button>
+            </div>
+            <div style={{ display:'flex', gap:10, alignItems:'center' }}>
+              <button onClick={() => setStake(s => Math.max(0, s-10))} style={{ width:44, height:44, borderRadius:10, background:'#1e232b', border:'1px solid #2a3040', color:'white', fontSize:20, cursor:'pointer' }}>−</button>
+              <input type="number" value={stake} min={0} max={player.balance}
+                onChange={e => setStake(Math.min(player.balance, Math.max(0, parseInt(e.target.value)||0)))}
+                style={{ flex:1, textAlign:'center', fontSize:22, fontWeight:800, color:'#00e676' }} />
+              <button onClick={() => setStake(s => Math.min(player.balance, s+10))} style={{ width:44, height:44, borderRadius:10, background:'#1e232b', border:'1px solid #2a3040', color:'white', fontSize:20, cursor:'pointer' }}>+</button>
+            </div>
+            {stake > player.balance && <div style={{ color:'#f87171', fontSize:12, marginTop:6, textAlign:'center' }}>⚠ Exceeds balance</div>}
+          </div>
+
+          <button className="btn-primary" onClick={handlePlace} disabled={!canPlace} style={{ opacity:canPlace?1:0.4 }}>
+            {existingBet ? '🔄 Update Bet' : '💰 Place Bet'}
+          </button>
+        </div>
+      )}
+
+      {/* Placed bets summary */}
+      {bet.bets.length > 0 && (
+        <div className="glass" style={{ borderRadius:16, padding:16 }}>
+          <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:12 }}>BETS PLACED</div>
+          {bet.bets.map(b => {
+            const p = players.find(x=>x.id===b.playerId);
+            const opt = bet.options.find(o=>o.id===b.optionId);
+            return p && opt ? (
+              <div key={b.id} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8 }}>
+                <Avatar player={p} size={30} />
+                <span style={{ flex:1, fontWeight:600, fontSize:14 }}>{p.name}</span>
+                <span style={{ fontSize:13, color:'#9ca3af' }}>{opt.label}</span>
+                <span style={{ fontWeight:700, color:p.color }}>💰 {fmt(b.stake)}</span>
+              </div>
+            ) : null;
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Bet View (Locked / Live) ──────────────────────────────────────────────────
+function BetView({ bet, players, onBack, onSettle, onReopen }) {
+  const totalPot = bet.bets.reduce((s,b)=>s+b.stake,0);
+  const getOptionTotal = optId => bet.bets.filter(b=>b.optionId===optId).reduce((s,b)=>s+b.stake,0);
+  const [confirmSettle, setConfirmSettle] = useState(null);
+
+  const winningOption = bet.winningOptionId ? bet.options.find(o=>o.id===bet.winningOptionId) : null;
+
+  return (
+    <div className="fade-in" style={{ maxWidth:480, margin:'0 auto', padding:'20px 16px 40px' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:12 }}>
+        <button onClick={onBack} style={{ background:'#1e232b', border:'1px solid #2a3040', borderRadius:10, padding:'8px 12px', color:'#9ca3af', cursor:'pointer', fontSize:18 }}>←</button>
+        <div style={{ flex:1, minWidth:0 }}>
+          <h2 style={{ margin:0, fontSize:18, fontWeight:800, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{bet.title}</h2>
+          <div style={{ marginTop:4 }}>
+            {bet.status==='locked' && <span className="status-locked">🔒 LOCKED</span>}
+            {bet.status==='settled' && <span className="status-settled">✓ SETTLED</span>}
+          </div>
+        </div>
+      </div>
+
+      {bet.note && (
+        <div style={{ background:'#1e232b', borderRadius:10, padding:'10px 14px', marginBottom:14, fontSize:13, color:'#9ca3af', borderLeft:'3px solid #2a3040' }}>
+          {bet.note}
+        </div>
+      )}
+
+      {/* Total pot */}
+      <div className="glass pulse-glow" style={{ borderRadius:16, padding:20, marginBottom:16, textAlign:'center' }}>
+        <div style={{ fontSize:13, color:'#9ca3af', fontWeight:600, letterSpacing:'0.1em' }}>TOTAL POT</div>
+        <div style={{ fontSize:42, fontWeight:900, color:'#00e676', letterSpacing:'-0.02em', margin:'4px 0' }}>💰 {fmt(totalPot)}</div>
+        <div style={{ fontSize:13, color:'#6b7280' }}>{bet.bets.length} bet{bet.bets.length!==1?'s':''} placed</div>
+      </div>
+
+      {/* Options breakdown */}
+      <div className="glass" style={{ borderRadius:16, padding:20, marginBottom:16 }}>
+        <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:14 }}>BREAKDOWN</div>
+        {bet.options.map(opt => {
+          const total = getOptionTotal(opt.id);
+          const pct = totalPot > 0 ? Math.round((total/totalPot)*100) : 0;
+          const isWinner = bet.winningOptionId === opt.id;
+          const bettors = bet.bets.filter(b=>b.optionId===opt.id).map(b=>players.find(p=>p.id===b.playerId)).filter(Boolean);
+          return (
+            <div key={opt.id} style={{ marginBottom:14 }}>
+              <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
+                <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                  {isWinner && <span style={{ fontSize:16 }}>🏆</span>}
+                  <span style={{ fontWeight:700, color: isWinner ? '#ffd700' : '#e5e7eb' }}>{opt.label}</span>
+                  <div style={{ display:'flex', gap:4 }}>
+                    {bettors.map(p => <Avatar key={p.id} player={p} size={20} />)}
+                  </div>
+                </div>
+                <span style={{ fontWeight:700, color: isWinner ? '#ffd700' : '#00e676' }}>{pct}%</span>
+              </div>
+              <div className="progress-bar">
+                <div className="progress-fill" style={{ width:`${pct}%`, background: isWinner ? '#ffd700' : '#00e676' }}/>
+              </div>
+              <div style={{ fontSize:12, color:'#6b7280', marginTop:4 }}>💰 {fmt(total)}</div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Individual bets */}
+      <div className="glass" style={{ borderRadius:16, padding:20, marginBottom:16 }}>
+        <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:12 }}>WHO BET WHAT</div>
+        {bet.bets.length === 0 && <div style={{ color:'#4b5563', fontSize:14 }}>No bets placed yet.</div>}
+        {bet.bets.map(b => {
+          const p = players.find(x=>x.id===b.playerId);
+          const opt = bet.options.find(o=>o.id===b.optionId);
+          const isWinnerBet = bet.winningOptionId === b.optionId;
+          if (!p||!opt) return null;
+          const winPayout = isWinnerBet && totalPot > 0
+            ? Math.round((b.stake / getOptionTotal(bet.winningOptionId)) * totalPot)
+            : null;
+          return (
+            <div key={b.id} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10,
+              background: isWinnerBet ? '#ffd70008' : 'none', borderRadius:10, padding: isWinnerBet ? '8px 10px' : '0 0',
+              border: isWinnerBet ? '1px solid #ffd70020' : 'none' }}>
+              <Avatar player={p} size={32} />
+              <div style={{ flex:1 }}>
+                <div style={{ fontWeight:600, fontSize:14, color: p.color }}>{p.name}</div>
+                <div style={{ fontSize:12, color:'#6b7280' }}>{opt.label}</div>
+              </div>
+              <div style={{ textAlign:'right' }}>
+                <div style={{ fontWeight:700, color: isWinnerBet ? '#ffd700' : '#9ca3af' }}>💰 {fmt(b.stake)}</div>
+                {winPayout && <div style={{ fontSize:11, color:'#00e676' }}>→ {fmt(winPayout)}</div>}
+              </div>
+              {isWinnerBet && <span style={{ fontSize:16 }}>🏆</span>}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Settle / Reopen */}
+      {bet.status === 'locked' && (
+        <div className="glass" style={{ borderRadius:16, padding:20 }}>
+          <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:14 }}>SETTLE — PICK WINNER</div>
+          {confirmSettle ? (
+            <div style={{ textAlign:'center' }}>
+              <div style={{ fontWeight:700, fontSize:16, marginBottom:6 }}>Confirm: <span style={{ color:'#ffd700' }}>{bet.options.find(o=>o.id===confirmSettle)?.label}</span> wins?</div>
+              <div style={{ fontSize:13, color:'#6b7280', marginBottom:16 }}>This will distribute the pot and cannot be undone easily.</div>
+              <div style={{ display:'flex', gap:10 }}>
+                <button className="btn-secondary" style={{ flex:1 }} onClick={() => setConfirmSettle(null)}>Cancel</button>
+                <button className="btn-primary" style={{ flex:1 }} onClick={() => onSettle(confirmSettle)}>Confirm 🏆</button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+              {bet.options.map(opt => (
+                <button key={opt.id} onClick={() => setConfirmSettle(opt.id)}
+                  style={{ background:'#0d0f12', border:'1px solid #2a3040', borderRadius:12, padding:'12px 16px',
+                    textAlign:'left', cursor:'pointer', fontWeight:600, fontSize:15, color:'#e5e7eb',
+                    display:'flex', alignItems:'center', gap:10, fontFamily:'inherit', transition:'all 0.2s' }}>
+                  <span style={{ fontSize:20 }}>🏆</span> {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {bet.status === 'settled' && (
+        <button className="btn-secondary" onClick={onReopen} style={{ width:'100%' }}>↩ Reopen Bet</button>
+      )}
+    </div>
+  );
+}
+
+// ─── Bet Card ─────────────────────────────────────────────────────────────────
+function BetCard({ bet, players, onClick }) {
+  const totalPot = bet.bets.reduce((s,b)=>s+b.stake,0);
+  const statusEl = bet.status==='open' ? <span className="status-open">● OPEN</span>
+    : bet.status==='locked' ? <span className="status-locked">🔒 LOCKED</span>
+    : <span className="status-settled">✓ SETTLED</span>;
+  const winnerLabel = bet.winningOptionId ? bet.options.find(o=>o.id===bet.winningOptionId)?.label : null;
+  return (
+    <button onClick={onClick} style={{ display:'block', width:'100%', background:'none', border:'none', padding:0, cursor:'pointer', textAlign:'left', marginBottom:12 }}>
+      <div className="glass" style={{ borderRadius:14, padding:16, transition:'all 0.2s', border: `1px solid ${bet.status==='open'?'rgba(0,230,118,0.1)':bet.status==='locked'?'rgba(245,158,11,0.1)':'rgba(42,48,64,1)'}` }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:8 }}>
+          <div style={{ flex:1, marginRight:10 }}>
+            <div style={{ fontWeight:700, fontSize:15, color:'#e5e7eb', marginBottom:4 }}>{bet.title}</div>
+            {winnerLabel && <div style={{ fontSize:13, color:'#ffd700' }}>🏆 {winnerLabel}</div>}
+          </div>
+          {statusEl}
+        </div>
+        <div style={{ display:'flex', gap:16, fontSize:13 }}>
+          <span style={{ color:'#9ca3af' }}>💰 <span style={{ color:'#00e676', fontWeight:700 }}>{fmt(totalPot)}</span> pot</span>
+          <span style={{ color:'#6b7280' }}>{bet.bets.length} bets</span>
+          <span style={{ color:'#6b7280' }}>{bet.options.length} options</span>
+        </div>
+        {/* Bettors avatars */}
+        <div style={{ display:'flex', gap:4, marginTop:8 }}>
+          {bet.bets.map(b => players.find(p=>p.id===b.playerId)).filter(Boolean).map((p,i) => (
+            <Avatar key={`${p.id}-${i}`} player={p} size={24} />
+          ))}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+// ─── Leaderboard ──────────────────────────────────────────────────────────────
+function LeaderboardScreen({ players, bets, startingChips }) {
+  const sorted = [...players].sort((a,b) => b.balance - a.balance);
+  const settled = bets.filter(b=>b.status==='settled');
+
+  const getStats = (playerId) => {
+    let wins=0, losses=0, biggestWin=0;
+    settled.forEach(bet => {
+      const playerBet = bet.bets.find(b=>b.playerId===playerId);
+      if (!playerBet) return;
+      if (playerBet.optionId === bet.winningOptionId) {
+        wins++;
+        const winnerTotal = bet.bets.filter(b=>b.optionId===bet.winningOptionId).reduce((s,b)=>s+b.stake,0);
+        const totalPot = bet.bets.reduce((s,b)=>s+b.stake,0);
+        const payout = Math.round((playerBet.stake/winnerTotal)*totalPot);
+        biggestWin = Math.max(biggestWin, payout - playerBet.stake);
+      } else {
+        losses++;
+      }
+    });
+    return { wins, losses, biggestWin };
+  };
+
+  return (
+    <div className="fade-in" style={{ maxWidth:480, margin:'0 auto', padding:'20px 16px 40px' }}>
+      <h2 style={{ fontSize:22, fontWeight:800, marginBottom:20, textAlign:'center' }}>🏆 Leaderboard</h2>
+
+      {sorted.map((p,i) => {
+        const stats = getStats(p.id);
+        const diff = p.balance - startingChips;
+        return (
+          <div key={p.id} className="glass fade-in" style={{ borderRadius:14, padding:16, marginBottom:12,
+            border: `1px solid ${i===0?p.color+'40':'#2a3040'}`, position:'relative', overflow:'hidden' }}>
+            {i===0 && <div style={{ position:'absolute', top:-2, right:0, fontSize:28, opacity:0.1 }}>🏆</div>}
+            <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+              <div style={{ fontSize:24, fontWeight:900, color:i===0?'#ffd700':i===1?'#9ca3af':i===2?'#cd7f32':'#6b7280', width:28, textAlign:'center' }}>
+                {i===0?'①':i===1?'②':i===2?'③':`${i+1}`}
+              </div>
+              <Avatar player={p} size={44} />
+              <div style={{ flex:1 }}>
+                <div style={{ fontWeight:700, fontSize:16, color:p.color }}>{p.name}</div>
+                <div style={{ fontSize:12, color:'#6b7280' }}>{stats.wins}W / {stats.losses}L</div>
+              </div>
+              <div style={{ textAlign:'right' }}>
+                <div style={{ fontWeight:800, fontSize:20, color:'#e5e7eb' }}>💰 {fmt(p.balance)}</div>
+                <div style={{ fontSize:12, fontWeight:600, color: diff>=0?'#00e676':'#f87171' }}>
+                  {diff>=0?'+':''}{fmt(diff)}
+                </div>
+              </div>
+            </div>
+            {stats.biggestWin > 0 && (
+              <div style={{ marginTop:10, fontSize:12, color:'#ffd700', background:'#ffd70010', borderRadius:6, padding:'4px 10px', display:'inline-block' }}>
+                🎯 Biggest win: +{fmt(stats.biggestWin)}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {settled.length > 0 && (
+        <>
+          <h3 style={{ fontSize:16, fontWeight:700, marginBottom:14, marginTop:24, color:'#9ca3af' }}>HISTORY</h3>
+          {[...settled].reverse().map(bet => {
+            const winOpt = bet.options.find(o=>o.id===bet.winningOptionId);
+            const totalPot = bet.bets.reduce((s,b)=>s+b.stake,0);
+            return (
+              <div key={bet.id} className="glass" style={{ borderRadius:12, padding:14, marginBottom:10 }}>
+                <div style={{ fontWeight:600, fontSize:14, marginBottom:4 }}>{bet.title}</div>
+                <div style={{ display:'flex', gap:12, fontSize:12 }}>
+                  <span style={{ color:'#ffd700' }}>🏆 {winOpt?.label}</span>
+                  <span style={{ color:'#6b7280' }}>💰 {fmt(totalPot)} pot</span>
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+function App() {
+  const [state, setState] = useState(() => {
+    const saved = load();
+    return saved || { phase:'setup', players:[], startingChips:1000, bets:[], tab:'bets' };
+  });
+  const [screen, setScreen] = useState('main');
+  const [activeBetId, setActiveBetId] = useState(null);
+  const [confetti, setConfetti] = useState(false);
+  const [payoutMsg, setPayoutMsg] = useState(null);
+  const [showReset, setShowReset] = useState(false);
+  const [showEditPlayer, setShowEditPlayer] = useState(null);
+
+  const updateState = useCallback(updates => {
+    setState(s => {
+      const next = typeof updates === 'function' ? updates(s) : { ...s, ...updates };
+      save(next);
+      return next;
+    });
+  }, []);
+
+  const handleStart = (players, startingChips) => {
+    updateState({ phase:'game', players, startingChips, bets:[], tab:'bets' });
+  };
+
+  const handleCreateBet = bet => {
+    updateState(s => ({ ...s, bets: [...s.bets, bet] }));
+    setScreen('main');
+  };
+
+  const handleUpdateBet = bet => {
+    updateState(s => ({ ...s, bets: s.bets.map(b=>b.id===bet.id?bet:b) }));
+  };
+
+  const handleLockBet = betId => {
+    updateState(s => ({
+      ...s,
+      bets: s.bets.map(b => b.id===betId ? { ...b, status:'locked' } : b),
+    }));
+    setActiveBetId(betId);
+    setScreen('betview');
+  };
+
+  const handleReopenBet = betId => {
+    updateState(s => ({
+      ...s,
+      bets: s.bets.map(b => b.id===betId ? { ...b, status:'locked', winningOptionId:null, settledAt:null } : b),
+    }));
+  };
+
+  const handleSettle = (betId, winningOptionId) => {
+    updateState(s => {
+      const bet = s.bets.find(b=>b.id===betId);
+      if (!bet) return s;
+      const totalPot = bet.bets.reduce((sum,b)=>sum+b.stake,0);
+      const winnerBets = bet.bets.filter(b=>b.optionId===winningOptionId);
+      const winnerTotal = winnerBets.reduce((sum,b)=>sum+b.stake,0);
+      let payouts = [];
+      const updatedPlayers = s.players.map(p => {
+        const playerBet = bet.bets.find(b=>b.playerId===p.id);
+        if (!playerBet) return p;
+        const deducted = p.balance - playerBet.stake;
+        if (playerBet.optionId === winningOptionId && winnerTotal > 0) {
+          const payout = Math.round((playerBet.stake/winnerTotal)*totalPot);
+          payouts.push({ name:p.name, color:p.color, emoji:p.emoji, payout, stake:playerBet.stake });
+          return { ...p, balance: deducted + payout };
+        }
+        return { ...p, balance: deducted };
+      });
+      const updatedBets = s.bets.map(b => b.id===betId ? { ...b, status:'settled', winningOptionId, settledAt:Date.now() } : b);
+      setPayoutMsg(payouts);
+      setConfetti(true);
+      setTimeout(()=>setConfetti(false),5000);
+      return { ...s, players:updatedPlayers, bets:updatedBets };
+    });
+  };
+
+  const handleReset = () => {
+    localStorage.removeItem(LS_KEY);
+    setState({ phase:'setup', players:[], startingChips:1000, bets:[], tab:'bets' });
+    setScreen('main');
+    setShowReset(false);
+    setActiveBetId(null);
+    setPayoutMsg(null);
+  };
+
+  const activeBet = state.bets.find(b=>b.id===activeBetId);
+
+  if (state.phase === 'setup') {
+    return <SetupScreen onStart={handleStart} />;
+  }
+
+  // Edit player overlay
+  if (showEditPlayer) {
+    const p = state.players.find(x=>x.id===showEditPlayer);
+    return <EditPlayerScreen player={p} onSave={updated => {
+      updateState(s => ({ ...s, players: s.players.map(x=>x.id===updated.id?updated:x) }));
+      setShowEditPlayer(null);
+    }} onCancel={()=>setShowEditPlayer(null)} />;
+  }
+
+  if (screen === 'create') {
+    return <CreateBetScreen players={state.players} onSave={handleCreateBet} onCancel={()=>setScreen('main')} />;
+  }
+
+  if (screen === 'placebets' && activeBet && activeBet.status==='open') {
+    return (
+      <PlaceBetsScreen bet={activeBet} players={state.players}
+        onBack={()=>setScreen('main')}
+        onUpdateBet={bet => {
+          handleUpdateBet(bet);
+        }}
+      />
+    );
+  }
+
+  if (screen === 'betview' && activeBet) {
+    return (
+      <>
+        <Confetti active={confetti} />
+        {payoutMsg && (
+          <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.8)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}
+            onClick={()=>setPayoutMsg(null)}>
+            <div className="glass pop" style={{ borderRadius:20, padding:28, maxWidth:380, width:'100%', textAlign:'center' }}>
+              <div style={{ fontSize:48, marginBottom:8 }}>🏆</div>
+              <div style={{ fontSize:24, fontWeight:900, color:'#ffd700', marginBottom:16 }}>PAYOUTS!</div>
+              {payoutMsg.map((pm,i) => (
+                <div key={i} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10, background:'#0d0f12', borderRadius:12, padding:12 }}>
+                  <span style={{ fontSize:24 }}>{pm.emoji}</span>
+                  <span style={{ flex:1, fontWeight:700, color:pm.color }}>{pm.name}</span>
+                  <span style={{ fontWeight:800, color:'#00e676', fontSize:18 }}>+{fmt(pm.payout - pm.stake)}</span>
+                </div>
+              ))}
+              <button className="btn-primary" style={{ marginTop:12 }} onClick={()=>setPayoutMsg(null)}>🎉 Nice!</button>
+            </div>
+          </div>
+        )}
+        <BetView bet={activeBet} players={state.players}
+          onBack={()=>setScreen('main')}
+          onSettle={wId=>handleSettle(activeBetId, wId)}
+          onReopen={()=>handleReopenBet(activeBetId)} />
+      </>
+    );
+  }
+
+  // Main screen
+  const openBets = state.bets.filter(b=>b.status==='open');
+  const lockedBets = state.bets.filter(b=>b.status==='locked');
+  const settledBets = state.bets.filter(b=>b.status==='settled');
+
+  return (
+    <>
+      <Confetti active={confetti} />
+
+      {/* Header */}
+      <div style={{ background:'#161a20', borderBottom:'1px solid #2a3040', padding:'14px 16px', position:'sticky', top:0, zIndex:50 }}>
+        <div style={{ maxWidth:480, margin:'0 auto', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+          <div>
+            <h1 style={{ margin:0, fontSize:20, fontWeight:900, letterSpacing:'-0.02em' }}>
+              <span style={{ color:'#00e676' }}>PARLAY</span> NIGHT
+            </h1>
+            <div style={{ fontSize:11, color:'#4b5563', letterSpacing:'0.05em' }}>FAKE CHIPS ONLY</div>
+          </div>
+          <div style={{ display:'flex', gap:8 }}>
+            <button className="btn-secondary" style={{ padding:'8px 14px', fontSize:13 }} onClick={()=>setScreen('create')}>+ New Bet</button>
+            <button onClick={()=>setShowReset(true)} style={{ background:'none', border:'1px solid #2a3040', borderRadius:10, padding:'8px 10px', color:'#6b7280', cursor:'pointer', fontSize:14 }}>⚙</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ background:'#161a20', borderBottom:'1px solid #2a3040', position:'sticky', top:57, zIndex:49 }}>
+        <div style={{ maxWidth:480, margin:'0 auto', display:'flex' }}>
+          {['bets','leaderboard'].map(tab => (
+            <button key={tab} onClick={()=>updateState({tab})}
+              style={{ flex:1, padding:'13px 0', background:'none', border:'none', cursor:'pointer',
+                fontSize:13, fontWeight:600, fontFamily:'inherit', letterSpacing:'0.05em', textTransform:'uppercase',
+                transition:'color 0.2s' }}
+              className={state.tab===tab?'tab-active':'tab-inactive'}>
+              {tab==='bets'?`🎯 Bets (${state.bets.length})`:'🏆 Leaderboard'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ maxWidth:480, margin:'0 auto', padding:'16px 16px 80px' }}>
+
+        {state.tab === 'leaderboard' ? (
+          <LeaderboardScreen players={state.players} bets={state.bets} startingChips={state.startingChips} />
+        ) : (
+          <>
+            {/* Player chips row */}
+            <div style={{ display:'flex', gap:10, marginBottom:20, overflowX:'auto', paddingBottom:4 }}>
+              {state.players.map(p => (
+                <button key={p.id} onClick={()=>setShowEditPlayer(p.id)}
+                  style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:5, padding:'10px 14px',
+                    background:'#1e232b', borderRadius:12, border:`1px solid ${p.color}30`, cursor:'pointer', flexShrink:0, minWidth:80 }}>
+                  <Avatar player={p} size={34} />
+                  <div style={{ fontSize:11, fontWeight:600, color:p.color, maxWidth:70, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.name}</div>
+                  <div style={{ fontSize:12, fontWeight:700, color:'#e5e7eb' }}>💰 {fmt(p.balance)}</div>
+                </button>
+              ))}
+            </div>
+
+            {state.bets.length === 0 && (
+              <div style={{ textAlign:'center', padding:'48px 20px' }}>
+                <div style={{ fontSize:56, marginBottom:12 }}>🎯</div>
+                <div style={{ fontWeight:700, fontSize:18, marginBottom:6 }}>No bets yet!</div>
+                <div style={{ color:'#6b7280', fontSize:14, marginBottom:24 }}>Create your first bet topic to get started.</div>
+                <button className="btn-primary" style={{ maxWidth:240, margin:'0 auto' }} onClick={()=>setScreen('create')}>+ Create First Bet</button>
+              </div>
+            )}
+
+            {lockedBets.length > 0 && (
+              <>
+                <div style={{ fontSize:12, fontWeight:700, color:'#f59e0b', letterSpacing:'0.1em', marginBottom:10 }}>🔒 LOCKED</div>
+                {lockedBets.map(bet => (
+                  <BetCard key={bet.id} bet={bet} players={state.players} onClick={()=>{ setActiveBetId(bet.id); setScreen('betview'); }} />
+                ))}
+              </>
+            )}
+
+            {openBets.length > 0 && (
+              <>
+                <div style={{ fontSize:12, fontWeight:700, color:'#00e676', letterSpacing:'0.1em', marginBottom:10, marginTop: lockedBets.length?16:0 }}>● OPEN</div>
+                {openBets.map(bet => (
+                  <div key={bet.id} style={{ marginBottom:12 }}>
+                    <BetCard bet={bet} players={state.players} onClick={()=>{ setActiveBetId(bet.id); setScreen('placebets'); }} />
+                    <div style={{ display:'flex', gap:8, marginTop:-4 }}>
+                      <button className="btn-secondary" style={{ flex:1, fontSize:13, padding:'10px 12px' }}
+                        onClick={()=>{ setActiveBetId(bet.id); setScreen('placebets'); }}>
+                        💰 Place Bets
+                      </button>
+                      <button onClick={()=>handleLockBet(bet.id)}
+                        style={{ flex:1, background:'#f59e0b15', border:'1px solid #f59e0b40', borderRadius:12, padding:'10px 12px',
+                          color:'#f59e0b', cursor:'pointer', fontWeight:600, fontSize:13, fontFamily:'inherit' }}>
+                        🔒 Lock & Go
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {settledBets.length > 0 && (
+              <>
+                <div style={{ fontSize:12, fontWeight:700, color:'#6b7280', letterSpacing:'0.1em', marginBottom:10, marginTop: (openBets.length||lockedBets.length)?16:0 }}>✓ SETTLED</div>
+                {[...settledBets].reverse().map(bet => (
+                  <BetCard key={bet.id} bet={bet} players={state.players} onClick={()=>{ setActiveBetId(bet.id); setScreen('betview'); }} />
+                ))}
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Reset modal */}
+      {showReset && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.75)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}
+          onClick={()=>setShowReset(false)}>
+          <div className="glass pop" style={{ borderRadius:20, padding:28, maxWidth:340, width:'100%' }} onClick={e=>e.stopPropagation()}>
+            <div style={{ fontSize:36, textAlign:'center', marginBottom:12 }}>⚠️</div>
+            <h3 style={{ margin:'0 0 10px', textAlign:'center', fontWeight:800 }}>Reset Night?</h3>
+            <p style={{ color:'#9ca3af', fontSize:14, textAlign:'center', marginBottom:20 }}>This wipes all bets, balances, and players. Can't undo.</p>
+            <div style={{ display:'flex', gap:10 }}>
+              <button className="btn-secondary" style={{ flex:1 }} onClick={()=>setShowReset(false)}>Cancel</button>
+              <button className="btn-danger" style={{ flex:1 }} onClick={handleReset}>Reset</button>
+            </div>
+            <div style={{ marginTop:20, borderTop:'1px solid #2a3040', paddingTop:16 }}>
+              <div style={{ fontSize:13, color:'#9ca3af', marginBottom:10, fontWeight:600 }}>Players</div>
+              {state.players.map(p => (
+                <button key={p.id} className="btn-secondary" style={{ display:'flex', alignItems:'center', gap:8, marginBottom:8, width:'100%', padding:'10px 12px' }}
+                  onClick={()=>{ setShowEditPlayer(p.id); setShowReset(false); }}>
+                  <Avatar player={p} size={26} />
+                  <span style={{ flex:1, textAlign:'left' }}>{p.name}</span>
+                  <span style={{ color:'#6b7280', fontSize:12 }}>💰 {fmt(p.balance)}</span>
+                  <span style={{ color:'#00e676', fontSize:12 }}>Edit</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ─── Edit Player Screen ───────────────────────────────────────────────────────
+function EditPlayerScreen({ player, onSave, onCancel }) {
+  const [name, setName] = useState(player.name);
+  const [emoji, setEmoji] = useState(player.emoji);
+  const [color, setColor] = useState(player.color);
+  const [balance, setBalance] = useState(player.balance);
+  const [showEmoji, setShowEmoji] = useState(false);
+
+  const handleSave = () => onSave({ ...player, name: name.trim()||player.name, emoji, color, balance: Math.max(0, balance) });
+
+  return (
+    <div className="fade-in" style={{ maxWidth:480, margin:'0 auto', padding:'20px 16px 40px' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:24 }}>
+        <button onClick={onCancel} style={{ background:'#1e232b', border:'1px solid #2a3040', borderRadius:10, padding:'8px 12px', color:'#9ca3af', cursor:'pointer', fontSize:18 }}>←</button>
+        <h2 style={{ margin:0, fontSize:22, fontWeight:800 }}>Edit Player</h2>
+      </div>
+      <div className="glass" style={{ borderRadius:16, padding:24 }}>
+        <div style={{ textAlign:'center', marginBottom:24 }}>
+          <button onClick={()=>setShowEmoji(s=>!s)}
+            style={{ background:`${color}20`, border:`3px solid ${color}`, borderRadius:'50%', width:80, height:80, fontSize:40, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto' }}>
+            {emoji}
+          </button>
+          {showEmoji && (
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:8, marginTop:16 }}>
+              {EMOJIS.map(e => (
+                <button key={e} onClick={()=>{ setEmoji(e); setShowEmoji(false); }}
+                  style={{ background: emoji===e?'#2a3040':'none', border:`1px solid ${emoji===e?color:'#2a3040'}`, borderRadius:10, padding:10, fontSize:22, cursor:'pointer' }}>{e}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div style={{ marginBottom:16 }}>
+          <label style={{ fontSize:13, fontWeight:600, color:'#9ca3af', display:'block', marginBottom:8 }}>NAME</label>
+          <input value={name} onChange={e=>setName(e.target.value)} maxLength={20} />
+        </div>
+        <div style={{ marginBottom:16 }}>
+          <label style={{ fontSize:13, fontWeight:600, color:'#9ca3af', display:'block', marginBottom:8 }}>COLOR</label>
+          <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
+            {PLAYER_COLORS.map(c => (
+              <button key={c} onClick={()=>setColor(c)} style={{ width:36, height:36, borderRadius:'50%', background:c, border:`3px solid ${color===c?'white':'transparent'}`, cursor:'pointer' }}/>
+            ))}
+          </div>
+        </div>
+        <div style={{ marginBottom:24 }}>
+          <label style={{ fontSize:13, fontWeight:600, color:'#9ca3af', display:'block', marginBottom:8 }}>BALANCE (chips)</label>
+          <input type="number" value={balance} min={0} onChange={e=>setBalance(parseInt(e.target.value)||0)} />
+        </div>
+        <button className="btn-primary" onClick={handleSave}>Save Changes</button>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
