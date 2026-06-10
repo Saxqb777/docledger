@@ -22,7 +22,6 @@ export type AiFlag = z.infer<typeof AiFlagSchema>;
 export type AiValidationOutput = z.infer<typeof AiValidationOutputSchema>;
 
 const flagJsonSchema = zodToJsonSchema(AiValidationOutputSchema, {
-  name: FLAG_TOOL,
   $refStrategy: "none",
 }) as { properties?: unknown; required?: unknown };
 

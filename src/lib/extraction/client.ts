@@ -33,11 +33,7 @@ export async function extractDocument(
   const b64 = buffer.toString("base64");
 
   // JSON Schema for the forced tool (derived from Zod schema — single source)
-  const toolInputSchema = extractionJsonSchema as {
-    definitions?: unknown;
-    properties?: unknown;
-    required?: unknown;
-  };
+  const toolInputSchema = extractionJsonSchema;
 
   const tool: Anthropic.Tool = {
     name: TOOL_NAME,

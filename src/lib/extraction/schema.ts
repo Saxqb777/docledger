@@ -28,7 +28,8 @@ export type ExtractionField = z.infer<typeof ExtractionFieldSchema>;
 
 // JSON Schema used as the Anthropic tool's input_schema.
 // Derived from the same Zod schema — single source of truth.
+// Drop the `name` option — it wraps the schema inside `definitions`, making
+// `properties` undefined at the top level and breaking the Anthropic tool call.
 export const extractionJsonSchema = zodToJsonSchema(ExtractionOutputSchema, {
-  name: "propose_record_schema",
   $refStrategy: "none",
-});
+}) as { properties?: unknown; required?: unknown };

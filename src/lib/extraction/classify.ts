@@ -26,7 +26,6 @@ const ClassificationOutputSchema = z.object({
 export type ClassificationOutput = z.infer<typeof ClassificationOutputSchema>;
 
 const classifyJsonSchema = zodToJsonSchema(ClassificationOutputSchema, {
-  name: CLASSIFY_TOOL,
   $refStrategy: "none",
 }) as { properties?: unknown; required?: unknown };
 
