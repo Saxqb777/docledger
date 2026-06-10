@@ -11,7 +11,7 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("🌱 Seeding demo data…");
+  console.log("Seeding demo data...");
 
   // Org
   const org = await prisma.org.upsert({
@@ -19,7 +19,7 @@ async function main() {
     update: {},
     create: { name: "Demo Corp", slug: "demo-corp" },
   });
-  console.log("  ✓ Org:", org.name);
+  console.log("  Org:", org.name);
 
   // Admin user
   const passwordHash = await bcrypt.hash("demo1234", 12);
@@ -34,12 +34,18 @@ async function main() {
       role: "admin",
     },
   });
-  console.log("  ✓ User:", user.email);
+  console.log("  User:", user.email);
+
+  // Org setting: auto-approve threshold
+  await prisma.orgSetting.upsert({
+    where: { orgId_key: { orgId: org.id, key: "auto_approve_threshold" } },
+    create: { orgId: org.id, key: "auto_approve_threshold", value: "0.95" },
+    update: {},
+  });
 
   // Record types
   const invoiceType = await prisma.recordType.upsert({
     where: {
-      // Prisma requires a unique field; we'll use a findFirst approach
       id: (
         await prisma.recordType.findFirst({
           where: { orgId: org.id, name: "Invoice", deletedAt: null },
@@ -51,12 +57,13 @@ async function main() {
       orgId: org.id,
       name: "Invoice",
       description: "Supplier invoices, purchase invoices",
+      status: "active",
       version: 1,
       createdBy: user.id,
     },
   });
 
-  const receiptType = await prisma.recordType.upsert({
+  await prisma.recordType.upsert({
     where: {
       id: (
         await prisma.recordType.findFirst({
@@ -69,21 +76,43 @@ async function main() {
       orgId: org.id,
       name: "Receipt",
       description: "Payment receipts, expense receipts",
+      status: "active",
       version: 1,
       createdBy: user.id,
     },
   });
-  console.log("  ✓ Record types: Invoice, Receipt");
+
+  // Draft record type — created with low classification confidence
+  await prisma.recordType.upsert({
+    where: {
+      id: (
+        await prisma.recordType.findFirst({
+          where: { orgId: org.id, name: "Unknown Document", deletedAt: null },
+        })
+      )?.id ?? "nonexistent",
+    },
+    update: {},
+    create: {
+      orgId: org.id,
+      name: "Unknown Document",
+      description: "Created with low classification confidence",
+      status: "draft",
+      version: 1,
+      createdBy: user.id,
+    },
+  });
+
+  console.log("  Record types: Invoice, Receipt, Unknown Document (draft)");
 
   // Seed standard fields for Invoice type
   const invoiceFields = [
-    { name: "vendor_name", label: "Vendor Name", fieldType: "text" as const, order: 0 },
-    { name: "invoice_number", label: "Invoice Number", fieldType: "text" as const, order: 1 },
-    { name: "invoice_date", label: "Invoice Date", fieldType: "date" as const, order: 2 },
-    { name: "due_date", label: "Due Date", fieldType: "date" as const, order: 3 },
-    { name: "total_amount", label: "Total Amount", fieldType: "money" as const, order: 4 },
-    { name: "vat_amount", label: "VAT Amount", fieldType: "money" as const, order: 5 },
-    { name: "currency", label: "Currency", fieldType: "text" as const, order: 6 },
+    { name: "vendor_name", label: "Vendor Name", fieldType: "text" as const, order: 0, required: true },
+    { name: "invoice_number", label: "Invoice Number", fieldType: "text" as const, order: 1, required: true },
+    { name: "invoice_date", label: "Invoice Date", fieldType: "date" as const, order: 2, required: false },
+    { name: "due_date", label: "Due Date", fieldType: "date" as const, order: 3, required: false },
+    { name: "subtotal", label: "Subtotal", fieldType: "money" as const, order: 4, required: false },
+    { name: "vat_amount", label: "VAT Amount", fieldType: "money" as const, order: 5, required: false },
+    { name: "total_amount", label: "Total Amount", fieldType: "money" as const, order: 6, required: false },
   ];
 
   for (const f of invoiceFields) {
@@ -99,17 +128,18 @@ async function main() {
           name: f.name,
           label: f.label,
           fieldType: f.fieldType,
+          isRequired: f.required,
           displayOrder: f.order,
           createdBy: user.id,
         },
       });
     }
   }
-  console.log("  ✓ Invoice fields seeded");
+  console.log("  Invoice fields seeded");
 
-  console.log("\n✅ Seed complete!");
-  console.log("   Login: admin@docledger.dev / demo1234");
-  console.log("   Then: npm run make:sample  →  upload samples/sample-invoice.pdf");
+  console.log("\nSeed complete!");
+  console.log("  Login: admin@docledger.dev / demo1234");
+  console.log("  Then: npm run make:sample  ->  upload samples/sample-invoice.pdf");
 }
 
 main()

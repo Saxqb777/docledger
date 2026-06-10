@@ -2,6 +2,14 @@ import { prisma } from "@/lib/db/client";
 import type { TenantContext } from "@/lib/db/tenant";
 import { ApiError } from "@/lib/auth/session";
 
+export type RecordStatusFilter =
+  | "draft"
+  | "review"
+  | "confirmed"
+  | "needs_review"
+  | "auto_approved"
+  | "all";
+
 export interface RecordListParams {
   page?: number;
   pageSize?: number;
@@ -22,10 +30,22 @@ export async function listRecords(ctx: TenantContext, params: RecordListParams =
   const allowedSort = ["createdAt", "updatedAt", "title", "status"];
   const orderField = allowedSort.includes(sortBy) ? sortBy : "createdAt";
 
+  const statusFilter =
+    params.status && params.status !== "all"
+      ? {
+          status: params.status as
+            | "draft"
+            | "review"
+            | "confirmed"
+            | "needs_review"
+            | "auto_approved",
+        }
+      : {};
+
   const where = {
     orgId: ctx.orgId,
     deletedAt: null as null,
-    ...(params.status ? { status: params.status as "draft" | "review" | "confirmed" } : {}),
+    ...statusFilter,
     ...(params.recordTypeId ? { recordTypeId: params.recordTypeId } : {}),
     ...(params.search
       ? {
@@ -44,12 +64,16 @@ export async function listRecords(ctx: TenantContext, params: RecordListParams =
       take: pageSize,
       orderBy: { [orderField]: sortOrder },
       include: {
-        recordType: { select: { id: true, name: true } },
+        recordType: { select: { id: true, name: true, status: true } },
         upload: { select: { id: true, originalName: true, mimeType: true, pageCount: true } },
         fieldValues: {
           include: { field: { select: { label: true, fieldType: true, displayOrder: true } } },
           orderBy: { field: { displayOrder: "asc" } },
           take: 6,
+        },
+        flags: {
+          where: { resolvedAt: null },
+          select: { id: true, severity: true, code: true },
         },
       },
     }),
@@ -63,7 +87,7 @@ export async function getRecord(ctx: TenantContext, recordId: string) {
   const record = await prisma.record.findFirst({
     where: { id: recordId, orgId: ctx.orgId, deletedAt: null },
     include: {
-      recordType: { select: { id: true, name: true, version: true } },
+      recordType: { select: { id: true, name: true, version: true, status: true } },
       upload: {
         select: {
           id: true,
@@ -89,6 +113,9 @@ export async function getRecord(ctx: TenantContext, recordId: string) {
         },
         orderBy: { field: { displayOrder: "asc" } },
       },
+      flags: {
+        orderBy: [{ severity: "asc" }, { createdAt: "asc" }],
+      },
     },
   });
   if (!record) throw new ApiError("Record not found", 404);
@@ -106,10 +133,9 @@ export async function updateRecord(
   ctx: TenantContext,
   recordId: string,
   data: {
-    status?: "draft" | "review" | "confirmed";
+    status?: "draft" | "review" | "confirmed" | "needs_review" | "auto_approved";
     title?: string;
     fieldValues?: FieldValueUpdate[];
-    // Adding a completely new field inline from the review screen
     newFields?: {
       label: string;
       fieldType: string;
@@ -124,10 +150,8 @@ export async function updateRecord(
   });
   if (!record) throw new ApiError("Record not found", 404);
 
-  // Update field values
   if (data.fieldValues?.length) {
     for (const fv of data.fieldValues) {
-      // Verify the field value belongs to this record
       const existing = await prisma.fieldValue.findFirst({
         where: { id: fv.fieldValueId, recordId, orgId: ctx.orgId },
       });
@@ -147,7 +171,6 @@ export async function updateRecord(
     }
   }
 
-  // Add new ad-hoc fields created on the review screen
   if (data.newFields?.length) {
     const existing = await prisma.field.findMany({
       where: {
@@ -190,7 +213,6 @@ export async function updateRecord(
     }
   }
 
-  // Update the record itself
   const updated = await prisma.record.update({
     where: { id: recordId },
     data: {
@@ -214,7 +236,7 @@ export async function softDeleteRecord(ctx: TenantContext, recordId: string) {
   });
 }
 
-// Return the next pending review record after the given one (for Save & Next)
+// Return the next record needing review (for Save & Next)
 export async function nextReviewRecord(ctx: TenantContext, afterRecordId: string) {
   const current = await prisma.record.findFirst({
     where: { id: afterRecordId, orgId: ctx.orgId },
@@ -223,7 +245,7 @@ export async function nextReviewRecord(ctx: TenantContext, afterRecordId: string
   return prisma.record.findFirst({
     where: {
       orgId: ctx.orgId,
-      status: "review",
+      status: { in: ["review", "needs_review"] },
       deletedAt: null,
       id: { not: afterRecordId },
       createdAt: { lte: current.createdAt },
@@ -231,4 +253,57 @@ export async function nextReviewRecord(ctx: TenantContext, afterRecordId: string
     orderBy: { createdAt: "desc" },
     select: { id: true, extractionJobId: true },
   });
+}
+
+// Queue page: needs_review sorted by lowest min confidence
+export async function listNeedsReview(ctx: TenantContext, limit = 50) {
+  const records = await prisma.record.findMany({
+    where: { orgId: ctx.orgId, status: "needs_review", deletedAt: null },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+    include: {
+      recordType: { select: { id: true, name: true } },
+      upload: { select: { originalName: true } },
+      fieldValues: {
+        select: { confidenceScore: true },
+        where: { field: { deletedAt: null } },
+      },
+      flags: { where: { resolvedAt: null }, select: { severity: true } },
+    },
+  });
+
+  return records.map((r) => {
+    const scores = r.fieldValues
+      .map((fv) => fv.confidenceScore)
+      .filter((s): s is number => s !== null);
+    const minConfidence = scores.length > 0 ? Math.min(...scores) : null;
+    return { ...r, minConfidence };
+  });
+}
+
+// Queue page: auto-approved records
+export async function listAutoApproved(ctx: TenantContext, limit = 50) {
+  return prisma.record.findMany({
+    where: { orgId: ctx.orgId, status: "auto_approved", deletedAt: null },
+    orderBy: { updatedAt: "desc" },
+    take: limit,
+    include: {
+      recordType: { select: { id: true, name: true } },
+      upload: { select: { originalName: true } },
+      flags: { where: { resolvedAt: null }, select: { severity: true } },
+    },
+  });
+}
+
+// Dashboard stats
+export async function getDashboardStats(ctx: TenantContext) {
+  const [total, needsReview, autoApproved, confirmed, flaggedCount] = await Promise.all([
+    prisma.record.count({ where: { orgId: ctx.orgId, deletedAt: null } }),
+    prisma.record.count({ where: { orgId: ctx.orgId, status: "needs_review", deletedAt: null } }),
+    prisma.record.count({ where: { orgId: ctx.orgId, status: "auto_approved", deletedAt: null } }),
+    prisma.record.count({ where: { orgId: ctx.orgId, status: "confirmed", deletedAt: null } }),
+    prisma.recordFlag.count({ where: { orgId: ctx.orgId, resolvedAt: null } }),
+  ]);
+
+  return { total, needsReview, autoApproved, confirmed, flaggedCount };
 }

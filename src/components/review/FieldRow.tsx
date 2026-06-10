@@ -30,6 +30,8 @@ interface FieldRowProps {
   isFocused?: boolean;
 }
 
+const CURRENCIES = ["AED", "USD", "EUR", "GBP", "SAR", "QAR", "KWD", "BHD", "OMR"];
+
 export function FieldRow({ fv, onChange, onFocus, isFocused }: FieldRowProps) {
   const isMoney = fv.field.fieldType === "money";
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,22 +47,27 @@ export function FieldRow({ fv, onChange, onFocus, isFocused }: FieldRowProps) {
 
   const confidence = fv.confidenceScore;
   const confidenceColor =
-    confidence == null ? "bg-ink-200"
-    : confidence >= 0.8 ? "bg-emerald-400"
-    : confidence >= 0.5 ? "bg-amber-400"
-    : "bg-red-400";
+    confidence == null
+      ? "bg-zinc-300"
+      : confidence >= 0.8
+        ? "bg-emerald-400"
+        : confidence >= 0.5
+          ? "bg-amber-400"
+          : "bg-red-400";
 
   return (
     <div
       className={clsx(
-        "group px-4 py-3 rounded-lg border transition-colors",
-        isFocused ? "border-accent-300 bg-accent-50/60" : "border-ink-100 bg-white hover:border-ink-200",
+        "group px-4 py-3 rounded border transition-colors",
+        isFocused
+          ? "border-accent-300 bg-accent-50"
+          : "border-zinc-200 bg-white hover:border-zinc-300",
       )}
     >
-      <div className="flex items-start justify-between gap-2 mb-1.5">
-        <label className="text-xs font-medium text-ink-500 uppercase tracking-wide">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <label className="text-[11px] font-medium text-zinc-500 uppercase tracking-wide">
           {fv.field.label}
-          {fv.field.isRequired && <span className="text-red-400 ml-0.5">*</span>}
+          {fv.field.isRequired && <span className="text-red-500 ml-0.5">*</span>}
         </label>
         <div className="flex items-center gap-1.5">
           {fv.wasEdited && (
@@ -80,9 +87,9 @@ export function FieldRow({ fv, onChange, onFocus, isFocused }: FieldRowProps) {
           <select
             value={displayCurrency.toString()}
             onChange={(e) => onChange(fv.id, { userCurrency: e.target.value, wasEdited: true })}
-            className="h-8 rounded-md border border-ink-200 px-2 text-xs text-ink-700 bg-white focus:outline-none focus:ring-1 focus:ring-accent-400"
+            className="h-8 rounded border border-zinc-200 px-2 text-[13px] text-zinc-700 bg-white focus:outline-none focus:border-accent-400"
           >
-            {["AED", "USD", "EUR", "GBP", "SAR", "QAR", "KWD", "BHD", "OMR"].map((c) => (
+            {CURRENCIES.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
@@ -97,7 +104,7 @@ export function FieldRow({ fv, onChange, onFocus, isFocused }: FieldRowProps) {
           onChange={(e) => {
             if (isMoney) {
               onChange(fv.id, {
-                userAmount: e.target.value ? parseFloat(e.target.value) as unknown as null : null,
+                userAmount: e.target.value ? (parseFloat(e.target.value) as unknown as null) : null,
                 wasEdited: true,
               });
             } else {
@@ -105,16 +112,15 @@ export function FieldRow({ fv, onChange, onFocus, isFocused }: FieldRowProps) {
             }
           }}
           className={clsx(
-            "flex-1 h-8 rounded-md border px-3 text-sm text-ink-900",
-            "focus:outline-none focus:ring-1 focus:ring-accent-400 focus:border-accent-400",
-            isFocused ? "border-accent-300" : "border-ink-200",
+            "flex-1 h-8 rounded border px-3 text-[13px] text-zinc-900",
+            "focus:outline-none focus:border-accent-400",
+            isFocused ? "border-accent-300" : "border-zinc-200",
           )}
         />
       </div>
 
-      {/* Show the original AI value if the field has been edited */}
       {fv.wasEdited && (
-        <p className="mt-1 text-[11px] text-ink-400">AI: {aiValue}</p>
+        <p className="mt-1 text-[11px] text-zinc-400">AI: {aiValue}</p>
       )}
     </div>
   );

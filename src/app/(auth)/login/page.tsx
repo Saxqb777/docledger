@@ -25,7 +25,7 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? "Login failed"); return; }
-      router.push("/records");
+      router.push("/dashboard");
     } finally {
       setLoading(false);
     }

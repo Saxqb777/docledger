@@ -3,26 +3,27 @@
 import { useCallback, useState } from "react";
 import { clsx } from "clsx";
 import { useRouter } from "next/navigation";
-import { Spinner } from "@/components/ui/Spinner";
-import { Button } from "@/components/ui/Button";
 
 const ACCEPTED = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
 const ACCEPTED_EXT = ".pdf,.png,.jpg,.jpeg,.webp";
 
 type Phase = "idle" | "uploading" | "extracting" | "error";
 
-export function DropZone({ samplePath }: { samplePath?: string }) {
+interface DropZoneProps {
+  samplePath?: string;
+  compact?: boolean;
+}
+
+export function DropZone({ samplePath, compact = false }: DropZoneProps) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorMsg, setErrorMsg] = useState("");
   const [isDragOver, setIsDragOver] = useState(false);
-  const [docType, setDocType] = useState<string | null>(null);
 
   const process = useCallback(
     async (file: File) => {
       setErrorMsg("");
 
-      // Client-side pre-flight
       if (!ACCEPTED.includes(file.type)) {
         setErrorMsg("Unsupported file type. Please upload a PDF, PNG, JPEG, or WEBP.");
         return;
@@ -47,7 +48,6 @@ export function DropZone({ samplePath }: { samplePath?: string }) {
       }
 
       if (uploadData.isDuplicate) {
-        // File already processed — jump straight to the existing record
         if (uploadData.existingRecordId) {
           router.push(`/records/${uploadData.existingRecordId}`);
         } else {
@@ -59,14 +59,12 @@ export function DropZone({ samplePath }: { samplePath?: string }) {
       const { jobId } = uploadData;
       setPhase("extracting");
 
-      // Poll job status every 1.5 s
       const poll = setInterval(async () => {
         const jobRes = await fetch(`/api/jobs/${jobId}`);
         const job = await jobRes.json();
 
         if (job.status === "done") {
           clearInterval(poll);
-          if (job.detectedDocType) setDocType(job.detectedDocType);
           router.push(`/review/${jobId}`);
         } else if (job.status === "failed") {
           clearInterval(poll);
@@ -97,8 +95,46 @@ export function DropZone({ samplePath }: { samplePath?: string }) {
     [process],
   );
 
+  if (compact) {
+    // Compact mode: horizontal strip for the Queue page
+    if (phase === "uploading" || phase === "extracting") {
+      return (
+        <div className="flex items-center gap-3 text-[13px] text-zinc-600">
+          <div className="h-4 w-4 rounded-full border-2 border-t-accent-500 border-zinc-200 animate-spin" />
+          {phase === "uploading" ? "Uploading..." : "Extracting with AI..."}
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex items-center gap-4">
+        <label
+          htmlFor="compact-upload"
+          onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={onDrop}
+          className={clsx(
+            "flex items-center gap-2 px-4 py-2 rounded border cursor-pointer text-[13px] transition-colors",
+            isDragOver
+              ? "border-accent-400 bg-accent-50 text-accent-700"
+              : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900",
+          )}
+        >
+          <input id="compact-upload" type="file" accept={ACCEPTED_EXT} className="sr-only" onChange={onInputChange} />
+          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+              d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          Upload document
+        </label>
+        {errorMsg && <p className="text-[12px] text-red-600">{errorMsg}</p>}
+      </div>
+    );
+  }
+
+  // Full mode
   if (phase === "uploading" || phase === "extracting") {
-    return <ExtractingState phase={phase} docType={docType} />;
+    return <ExtractingState phase={phase} />;
   }
 
   return (
@@ -110,10 +146,10 @@ export function DropZone({ samplePath }: { samplePath?: string }) {
         onDrop={onDrop}
         className={clsx(
           "w-full max-w-xl flex flex-col items-center justify-center gap-4",
-          "rounded-2xl border-2 border-dashed px-8 py-16 cursor-pointer transition-colors",
+          "rounded border-2 border-dashed px-8 py-16 cursor-pointer transition-colors",
           isDragOver
             ? "border-accent-400 bg-accent-50"
-            : "border-ink-200 bg-white hover:border-accent-300 hover:bg-accent-50/40",
+            : "border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50",
         )}
       >
         <input
@@ -123,29 +159,29 @@ export function DropZone({ samplePath }: { samplePath?: string }) {
           className="sr-only"
           onChange={onInputChange}
         />
-        <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-accent-100">
-          <svg className="h-7 w-7 text-accent-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="flex h-12 w-12 items-center justify-center rounded bg-zinc-100">
+          <svg className="h-6 w-6 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
               d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
         </div>
         <div className="text-center">
-          <p className="text-sm font-medium text-ink-700">
+          <p className="text-[13px] font-medium text-zinc-700">
             Drop a document here or{" "}
-            <span className="text-accent-600 underline underline-offset-2">browse</span>
+            <span className="text-accent-600">browse</span>
           </p>
-          <p className="mt-1 text-xs text-ink-400">PDF (up to 15 pages), PNG, JPEG, WEBP — max 20 MB</p>
+          <p className="mt-1 text-[12px] text-zinc-400">PDF (up to 15 pages), PNG, JPEG, WEBP — max 20 MB</p>
         </div>
       </label>
 
       {errorMsg && (
-        <div className="w-full max-w-xl rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="w-full max-w-xl rounded border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">
           {errorMsg}
         </div>
       )}
 
       {samplePath && (
-        <p className="text-xs text-ink-400">
+        <p className="text-[12px] text-zinc-400">
           No file yet?{" "}
           <button
             className="text-accent-600 underline underline-offset-2"
@@ -164,28 +200,21 @@ export function DropZone({ samplePath }: { samplePath?: string }) {
   );
 }
 
-function ExtractingState({ phase, docType }: { phase: "uploading" | "extracting"; docType: string | null }) {
+function ExtractingState({ phase }: { phase: "uploading" | "extracting" }) {
   return (
     <div className="flex flex-col items-center gap-6 w-full max-w-xl">
-      <div className="w-full rounded-2xl border border-accent-200 bg-accent-50 px-8 py-12 flex flex-col items-center gap-5">
-        <div className="relative flex h-16 w-16 items-center justify-center">
-          <div className="absolute inset-0 rounded-full border-4 border-accent-200" />
-          <div className="absolute inset-0 rounded-full border-4 border-t-accent-500 animate-spin" />
-          <svg className="h-7 w-7 text-accent-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-          </svg>
+      <div className="w-full rounded border border-zinc-200 bg-zinc-50 px-8 py-12 flex flex-col items-center gap-5">
+        <div className="relative flex h-12 w-12 items-center justify-center">
+          <div className="absolute inset-0 rounded-full border-2 border-zinc-200" />
+          <div className="absolute inset-0 rounded-full border-2 border-t-accent-500 animate-spin" />
         </div>
         <div className="text-center">
-          <p className="font-semibold text-ink-900">
-            {phase === "uploading" ? "Uploading…" : "Extracting fields with AI…"}
+          <p className="font-medium text-zinc-900 text-[14px]">
+            {phase === "uploading" ? "Uploading..." : "Extracting fields with AI..."}
           </p>
-          {docType && (
-            <p className="mt-1 text-sm text-accent-600">Detected: {docType}</p>
-          )}
           {phase === "extracting" && (
-            <p className="mt-2 text-xs text-ink-400">
-              Reading every page of your document. You can close this tab — the job will finish.
+            <p className="mt-2 text-[12px] text-zinc-400">
+              Reading every page. You can close this tab — the job will finish in the background.
             </p>
           )}
         </div>

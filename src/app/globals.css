@@ -1,8 +1,7 @@
 @import "tailwindcss";
 
-/* DocLedger design tokens — intentional, not a default template.
-   Accent is sky (#0EA5E9), not the default indigo/purple. */
 @theme {
+  /* Sky-600 accent — used sparingly */
   --color-accent-50: #f0f9ff;
   --color-accent-100: #e0f2fe;
   --color-accent-200: #bae6fd;
@@ -14,16 +13,28 @@
   --color-accent-800: #075985;
   --color-accent-900: #0c4a6e;
 
-  --color-ink-50: #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
+  /* Zinc palette for text and borders */
+  --color-zinc-50: #fafafa;
+  --color-zinc-100: #f4f4f5;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #52525b;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-800: #27272a;
+  --color-zinc-900: #18181b;
+
+  /* Amber/red for flags */
+  --color-amber-50: #fffbeb;
+  --color-amber-100: #fef3c7;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-red-50: #fef2f2;
+  --color-red-100: #fee2e2;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     Roboto, Helvetica, Arial, sans-serif;
@@ -31,6 +42,7 @@
 
 :root {
   color-scheme: light;
+  font-size: 13px;
 }
 
 html,
@@ -39,15 +51,19 @@ body {
 }
 
 body {
-  background-color: var(--color-ink-50);
-  color: var(--color-ink-900);
+  background-color: var(--color-zinc-50);
+  color: var(--color-zinc-900);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* subtle, non-flashy focus ring consistent with the accent */
 *:focus-visible {
-  outline: 2px solid var(--color-accent-500);
+  outline: 2px solid var(--color-accent-600);
   outline-offset: 2px;
+}
+
+/* Tabular numbers for all data tables */
+table {
+  font-variant-numeric: tabular-nums;
 }

@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/db/client";
 import type { TenantContext } from "@/lib/db/tenant";
 import { extractDocument } from "@/lib/extraction/client";
+import { classifyDocument } from "@/lib/extraction/classify";
 import { estimateCost } from "@/lib/extraction/pricing";
 import type { ExtractionField } from "@/lib/extraction/schema";
 import { getStorage } from "@/lib/storage";
-import { findOrCreateRecordType } from "./record-types.service";
+import { findOrCreateRecordType, findOrCreateDraftRecordType } from "./record-types.service";
+import { validateRecord } from "./validation.service";
+import { getAutoApproveThreshold } from "./org-settings.service";
 
 export async function createExtractionJob(
   ctx: TenantContext,
@@ -21,39 +24,108 @@ export async function createExtractionJob(
   return job.id;
 }
 
-// Runs the full extraction pipeline. This is intentionally called WITHOUT
-// await from the POST /api/uploads handler so it survives a tab close.
+// Runs the full pipeline: classify → extract → validate → auto-approve.
+// Called WITHOUT await from POST /api/uploads so it survives a tab close.
 // State lives in extraction_jobs.status — the review page polls it.
 export async function runExtraction(
   ctx: TenantContext,
   jobId: string,
 ): Promise<void> {
-  // Mark as processing
   await prisma.extractionJob.update({
     where: { id: jobId },
     data: { status: "processing", startedAt: new Date(), attempts: { increment: 1 } },
   });
 
   try {
-    // Load the upload
     const job = await prisma.extractionJob.findUniqueOrThrow({
       where: { id: jobId },
       include: { upload: true },
     });
 
-    // Read file from storage
     const buffer = await getStorage().get(job.upload.storagePath);
 
-    // Call Claude
+    // Step 1: Classify document to pick or create a record type
+    const existingTypes = await prisma.recordType.findMany({
+      where: { orgId: ctx.orgId, deletedAt: null, isActive: true },
+      select: { id: true, name: true },
+    });
+
+    let classifiedTypeId: string | null = null;
+    let classificationLogged = false;
+    try {
+      const classification = await classifyDocument({
+        buffer,
+        mimeType: job.upload.mimeType,
+        existingTypes,
+      });
+
+      // Log classification usage
+      const classifyCost = estimateCost(
+        classification.modelUsed,
+        classification.inputTokens,
+        classification.outputTokens,
+      );
+      await prisma.usageEvent.create({
+        data: {
+          orgId: ctx.orgId,
+          extractionJobId: jobId,
+          eventType: "classification",
+          modelUsed: classification.modelUsed,
+          inputTokens: classification.inputTokens,
+          outputTokens: classification.outputTokens,
+          costUsd: classifyCost.costUsd,
+          costAed: classifyCost.costAed,
+          createdBy: ctx.userId,
+        },
+      });
+      classificationLogged = true;
+
+      if (classification.matched_record_type_id && classification.match_confidence >= 0.8) {
+        // High-confidence match — use existing type
+        const existing = existingTypes.find((t) => t.id === classification.matched_record_type_id);
+        if (existing) {
+          classifiedTypeId = existing.id;
+        }
+      }
+      // If no high-confidence match, classifiedTypeId stays null and extraction doc_type drives it
+    } catch (err) {
+      // Classification is best-effort; if it fails, fall through to extraction-driven type
+      if (!classificationLogged) {
+        console.error("[extraction] classification failed:", err);
+      }
+    }
+
+    // Step 2: Extract structured data from the document
     const result = await extractDocument(buffer, job.upload.mimeType);
 
-    // Find or create the RecordType for the detected doc type
-    const recordType = await findOrCreateRecordType(ctx, result.output.doc_type);
+    // Resolve the record type
+    let recordType: { id: string; version: number };
+    if (classifiedTypeId) {
+      const rt = await prisma.recordType.findUniqueOrThrow({ where: { id: classifiedTypeId } });
+      recordType = { id: rt.id, version: rt.version };
+    } else {
+      // No confident match — check if doc_type name matches an existing type or create draft
+      const matchByName = existingTypes.find(
+        (t) => t.name.toLowerCase() === result.output.doc_type.toLowerCase(),
+      );
+      if (matchByName) {
+        const rt = await prisma.recordType.findUniqueOrThrow({ where: { id: matchByName.id } });
+        recordType = { id: rt.id, version: rt.version };
+      } else {
+        recordType = await findOrCreateDraftRecordType(ctx, result.output.doc_type);
+      }
+    }
 
-    // Persist Field definitions (one per extracted key, for this record type version)
+    // Step 3: Persist field definitions
     const fieldDefs = await upsertFields(ctx, recordType, result.output.fields);
 
-    // Create the Record
+    // Step 4: Compute auto-approve status
+    const threshold = await getAutoApproveThreshold(ctx);
+    const allConfident = result.output.fields.every(
+      (f) => f.confidence == null || f.confidence >= threshold,
+    );
+
+    // Step 5: Create the Record
     const record = await prisma.record.create({
       data: {
         orgId: ctx.orgId,
@@ -62,12 +134,12 @@ export async function runExtraction(
         recordTypeVersion: recordType.version,
         extractionJobId: jobId,
         title: result.output.title,
-        status: "review",
+        status: "needs_review",
         createdBy: ctx.userId,
       },
     });
 
-    // Create FieldValues (ai_value populated; user_value left null)
+    // Step 6: Create FieldValues
     for (const field of result.output.fields) {
       const fieldDef = fieldDefs.find((f) => f.name === field.key);
       if (!fieldDef) continue;
@@ -87,7 +159,21 @@ export async function runExtraction(
       });
     }
 
-    // Store raw extraction + token counts
+    // Step 7: Run validation (deterministic + AI)
+    await validateRecord(ctx, record.id, jobId);
+
+    // Step 8: Re-evaluate auto-approve after validation
+    const unresolvedErrorFlags = await prisma.recordFlag.count({
+      where: { recordId: record.id, severity: "error", resolvedAt: null },
+    });
+
+    const finalStatus = allConfident && unresolvedErrorFlags === 0 ? "auto_approved" : "needs_review";
+    await prisma.record.update({
+      where: { id: record.id },
+      data: { status: finalStatus, updatedBy: ctx.userId },
+    });
+
+    // Step 9: Persist extraction metadata + log usage
     const { costUsd, costAed } = estimateCost(
       result.modelUsed,
       result.inputTokens,
@@ -107,11 +193,11 @@ export async function runExtraction(
       },
     });
 
-    // Write usage event (Phase 6 billing reads this table)
     await prisma.usageEvent.create({
       data: {
         orgId: ctx.orgId,
         extractionJobId: jobId,
+        eventType: "extraction",
         modelUsed: result.modelUsed,
         inputTokens: result.inputTokens,
         outputTokens: result.outputTokens,
@@ -124,11 +210,7 @@ export async function runExtraction(
     const message = error instanceof Error ? error.message : String(error);
     await prisma.extractionJob.update({
       where: { id: jobId },
-      data: {
-        status: "failed",
-        completedAt: new Date(),
-        errorMessage: message,
-      },
+      data: { status: "failed", completedAt: new Date(), errorMessage: message },
     });
   }
 }

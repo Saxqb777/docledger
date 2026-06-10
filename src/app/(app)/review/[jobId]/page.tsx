@@ -23,7 +23,6 @@ export default async function ReviewPage({ params }: Props) {
   const job = await getJobStatus(ctx, jobId);
   if (!job) notFound();
 
-  // If still processing, render the polling client component
   if (job.status === "queued" || job.status === "processing") {
     return <JobPoller jobId={jobId} />;
   }
@@ -32,14 +31,10 @@ export default async function ReviewPage({ params }: Props) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center max-w-sm p-8">
-          <div className="text-4xl mb-4">⚠️</div>
-          <h2 className="font-semibold text-ink-900 mb-2">Extraction failed</h2>
-          <p className="text-sm text-ink-500 mb-6">{job.errorMessage ?? "An unknown error occurred."}</p>
-          <a
-            href="/upload"
-            className="text-sm text-accent-600 underline underline-offset-2"
-          >
-            Try uploading again
+          <h2 className="font-semibold text-zinc-900 mb-2 text-[15px]">Extraction failed</h2>
+          <p className="text-[13px] text-zinc-500 mb-6">{job.errorMessage ?? "An unknown error occurred."}</p>
+          <a href="/queue" className="text-[13px] text-accent-600 underline underline-offset-2">
+            Back to queue
           </a>
         </div>
       </div>
@@ -56,8 +51,7 @@ export default async function ReviewPage({ params }: Props) {
 
   return (
     <div className="flex h-full overflow-hidden">
-      {/* Left: document viewer (60% width) */}
-      <div className="flex-[3] min-w-0 p-4 overflow-auto bg-ink-100">
+      <div className="flex-[3] min-w-0 p-4 overflow-auto bg-zinc-100">
         <DocViewer
           uploadId={record.upload.id}
           mimeType={record.upload.mimeType}
@@ -65,10 +59,8 @@ export default async function ReviewPage({ params }: Props) {
         />
       </div>
 
-      {/* Divider */}
-      <div className="w-px bg-ink-200 shrink-0" />
+      <div className="w-px bg-zinc-200 shrink-0" />
 
-      {/* Right: field editor (40% width) */}
       <div className="flex-[2] min-w-0 overflow-auto bg-white">
         <ReviewPane
           record={{
@@ -78,6 +70,10 @@ export default async function ReviewPage({ params }: Props) {
             recordType: record.recordType,
             upload: record.upload,
             fieldValues: record.fieldValues as Parameters<typeof ReviewPane>[0]["record"]["fieldValues"],
+            flags: record.flags.map((f) => ({
+              ...f,
+              resolvedAt: f.resolvedAt ? f.resolvedAt.toISOString() : null,
+            })),
           }}
           recordTypes={recordTypes}
         />
